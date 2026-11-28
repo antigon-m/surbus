@@ -18,7 +18,8 @@ services:
   api:
     build: .
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       SURBUS_DATABASE_URL: postgresql+psycopg://surbus:surbus@db:5432/surbus
     ports:
@@ -26,7 +27,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
 
 volumes:
   surbus_pgdata:

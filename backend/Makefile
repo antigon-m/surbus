@@ -1,4 +1,4 @@
-.PHONY: install run docker-up docker-down lint format test test-cov migrate revision reset-db
+.PHONY: install run docker-up docker-down lint format test test-cov migrate revision reset-db db-check seed-demo
 
 install:
 	python -m pip install -e ".[dev]"
@@ -27,10 +27,17 @@ test-cov:
 	pytest --cov=app --cov-report=term-missing --cov-report=html
 
 migrate:
-	alembic upgrade head
+	python -m alembic upgrade head
 
 revision:
-	alembic revision --autogenerate -m "$(m)"
+	python -m alembic revision --autogenerate -m "$(m)"
 
 reset-db:
-	alembic downgrade base && alembic upgrade head
+	python -m alembic downgrade base && python -m alembic upgrade head
+
+db-check:
+	python -m alembic current
+	python -m alembic check
+
+seed-demo:
+	python -m app.cli seed-demo
