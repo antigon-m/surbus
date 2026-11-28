@@ -155,9 +155,7 @@ export function MapToolbar({
                 key={id}
                 aria-label={name}
                 aria-pressed={layer === id}
-                title={
-                  !demo && id !== "scheme" ? "Тестовая статистика" : undefined
-                }
+                title={id !== "scheme" ? "Тестовая статистика" : undefined}
                 onClick={() => choose(() => onLayer(id))}
               >
                 <Icon size={16} aria-hidden="true" />
@@ -196,26 +194,22 @@ export function MapToolbar({
               <ChartNoAxesCombined size={18} aria-hidden="true" />
               <span>Аналитика</span>
             </button>
-            {!demo && (
-              <>
-                <button
-                  aria-label="Все маршруты"
-                  aria-pressed={showAll}
-                  onClick={() => choose(onToggleAllRoutes)}
-                >
-                  <RouteIcon size={18} aria-hidden="true" />
-                  <span>Все маршруты</span>
-                </button>
-                <button
-                  aria-label="Автобусы"
-                  aria-pressed={showVehicles}
-                  onClick={() => choose(onToggleVehicles)}
-                >
-                  <BusFront size={18} aria-hidden="true" />
-                  <span>Автобусы</span>
-                </button>
-              </>
-            )}
+            <button
+              aria-label="Все маршруты"
+              aria-pressed={showAll}
+              onClick={() => choose(onToggleAllRoutes)}
+            >
+              <RouteIcon size={18} aria-hidden="true" />
+              <span>Все маршруты</span>
+            </button>
+            <button
+              aria-label="Автобусы"
+              aria-pressed={showVehicles}
+              onClick={() => choose(onToggleVehicles)}
+            >
+              <BusFront size={18} aria-hidden="true" />
+              <span>Автобусы</span>
+            </button>
           </div>
         </div>
       </div>

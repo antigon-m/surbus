@@ -1,6 +1,9 @@
 .map-directory-header {
   padding: 12px 12px 3px;
 }
+.map-directory-header .map-direction-filter {
+  margin: 9px 0 5px;
+}
 .map-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;

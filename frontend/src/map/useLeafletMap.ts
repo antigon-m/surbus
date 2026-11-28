@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { demoNetwork } from "../demo/network";
 import { fitMap } from "./fitMap";
 
 export const cityBounds = L.latLngBounds(
-  demoNetwork.routes.flatMap(({ paths }) => paths.flat()),
+  [61.238835, 73.343383],
+  [61.279402, 73.448464],
 ).pad(0.13);
 
 const tileUrl = import.meta.env.DEV

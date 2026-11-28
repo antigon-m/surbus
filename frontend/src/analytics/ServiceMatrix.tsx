@@ -1,11 +1,11 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import type { MapNetwork } from "../transport/model";
 import { GroupChooser } from "./GroupChooser";
 import { dateLabel, monthDays } from "./calendar";
 import { heatLevel, summarize, tolerance } from "./metrics";
 import { percent } from "./format";
-import type { Group, Trip } from "./model";
+import type { Group, Trip, TripSelection } from "./model";
 
 const legend = [
   ["critical", "<65%"],
@@ -14,13 +14,8 @@ const legend = [
   ["high", "90–100%"],
   ["missing", "Нет данных"],
 ];
-export interface Selection {
-  heading: string;
-  date: string;
-  trips: Trip[];
-}
-
 export function Matrix({
+  containerRef,
   trips,
   network,
   month,
@@ -31,6 +26,7 @@ export function Matrix({
   stopId,
   onSelect,
 }: {
+  containerRef: Ref<HTMLElement>;
   trips: Trip[];
   network: MapNetwork;
   month: string;
@@ -39,7 +35,7 @@ export function Matrix({
   onModeChange: (group: Group) => void;
   routeId: string;
   stopId: string;
-  onSelect: (selection: Selection) => void;
+  onSelect: (selection: TripSelection) => void;
 }) {
   const [week, setWeek] = useState(0);
   const weeks = Math.ceil(monthDays(month).length / 7);
@@ -70,7 +66,7 @@ export function Matrix({
   ).filter(({ id }) => included.has(id));
 
   return (
-    <section className="panel matrix" id="matrix">
+    <section className="panel matrix" id="matrix" ref={containerRef}>
       <div className="panel-heading">
         <div>
           <h2>Тепловая матрица</h2>

@@ -11,7 +11,8 @@ import {
 import type { ReactNode } from "react";
 import { dayParts } from "../analytics/calendar";
 import { months } from "../demo/months";
-import type { MapRoute, MapStop } from "../transport/model";
+import { DirectionFilter } from "../map/DirectionFilter";
+import type { MapRoute, MapStop, RouteDirection } from "../transport/model";
 
 function Filter({
   label,
@@ -51,10 +52,13 @@ export function MapFilters({
   stopId,
   routes,
   stops,
+  directions,
+  directionId,
   onMonth,
   onDayType,
   onPart,
   onRoute,
+  onDirection,
   onStop,
   onReset,
   onClose,
@@ -66,10 +70,13 @@ export function MapFilters({
   stopId: string;
   routes: MapRoute[];
   stops: MapStop[];
+  directions: RouteDirection[];
+  directionId: string;
   onMonth: (value: string) => void;
   onDayType: (value: string) => void;
   onPart: (value: string) => void;
   onRoute: (value: string) => void;
+  onDirection: (value: string) => void;
   onStop: (value: string) => void;
   onReset: () => void;
   onClose: () => void;
@@ -126,6 +133,11 @@ export function MapFilters({
             </option>
           ))}
         </Filter>
+        <DirectionFilter
+          directions={directions}
+          value={directionId}
+          onChange={onDirection}
+        />
         <Filter
           label="Остановка"
           icon={MapPin}

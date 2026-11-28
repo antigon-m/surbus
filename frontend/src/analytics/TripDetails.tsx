@@ -4,8 +4,7 @@ import type { MapNetwork } from "../transport/model";
 import { clock } from "./calendar";
 import { percent } from "./format";
 import { summarize } from "./metrics";
-import { statusNames } from "./model";
-import type { Selection } from "./ServiceMatrix";
+import { statusNames, type TripSelection } from "./model";
 
 const integer = new Intl.NumberFormat("ru-RU");
 
@@ -15,7 +14,7 @@ export function TripDetails({
   onClose,
 }: {
   network: MapNetwork;
-  selection: Selection;
+  selection: TripSelection;
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);

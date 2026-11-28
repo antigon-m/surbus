@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { buildNetwork } from "./buildNetwork";
+import type { RouteGeometry } from "./model";
 import { getRoute, loadRoutes, loadStations } from "./transportApi";
 
 type Result<T> = { data: T; error?: never } | { data?: never; error: string };
+type RouteDetails = Record<string, Result<RouteGeometry>>;
 
 function load<T>(
   request: (signal: AbortSignal) => Promise<T>,
@@ -60,9 +62,8 @@ export function useTransportNetwork(
     enabled,
     loadRoutes,
   );
-  type Details = Record<string, Result<Awaited<ReturnType<typeof getRoute>>>>;
-  const cache = useRef<Details>({});
-  const [details, setDetails] = useState<Details>({});
+  const cache = useRef<RouteDetails>({});
+  const [details, setDetails] = useState<RouteDetails>({});
   const [detailAttempt, setDetailAttempt] = useState(0);
   const selectedDetails = details[routeId];
   const routeList = routes?.data;

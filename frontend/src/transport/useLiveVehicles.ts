@@ -1,21 +1,19 @@
 import { useEffect, useState } from "react";
-import type { LatLngTuple } from "leaflet";
 import { get } from "./http";
+import type { VehiclePosition } from "./model";
 
 interface Observation {
   key: number;
   deviceCode: string;
   rnum: string;
+  srid?: number;
   lat: number;
   lng: number;
   navTime: string;
 }
 
-export interface LiveVehicle {
-  id: string;
+interface ObservationPosition extends VehiclePosition {
   key: number;
-  routeNumber: string;
-  position: LatLngTuple;
   timestamp: number;
 }
 
@@ -26,7 +24,7 @@ const resyncAfter = 60_000;
 
 export function useLiveVehicles(enabled: boolean) {
   const [snapshot, setSnapshot] = useState<{
-    vehicles: LiveVehicle[];
+    vehicles: VehiclePosition[];
     newest: number;
     stale: boolean;
     checkedAt: number;
@@ -41,7 +39,7 @@ export function useLiveVehicles(enabled: boolean) {
     let newest = 0;
     let lastResync = 0;
     let pending = false;
-    const latest = new Map<string, LiveVehicle>();
+    const latest = new Map<string, ObservationPosition>();
     async function poll() {
       if (pending || controller.signal.aborted) return;
       pending = true;
@@ -106,6 +104,7 @@ export function useLiveVehicles(enabled: boolean) {
             id: item.deviceCode,
             key: item.key,
             routeNumber: String(item.rnum),
+            directionId: item.srid ? String(item.srid) : undefined,
             position: [item.lat, item.lng],
             timestamp,
           });

@@ -1,10 +1,11 @@
 import { Gauge, X } from "lucide-react";
+import { useRef } from "react";
 import type { MapNetwork } from "../transport/model";
 import { Diagnostics } from "./Diagnostics";
 import { summarize } from "./metrics";
-import type { Group } from "./model";
+import type { Group, TripSelection } from "./model";
 import { Ranking } from "./Ranking";
-import { Matrix, type Selection } from "./ServiceMatrix";
+import { Matrix } from "./ServiceMatrix";
 import { SummaryCards } from "./SummaryCards";
 import { Trend } from "./Trend";
 import type { PunctualityData } from "./usePunctuality";
@@ -38,10 +39,17 @@ export function AnalyticsPanel({
   onMonth: (month: string) => void;
   onRankedItem: (group: Group, id: number) => void;
   onMatrixMode: (group: Group) => void;
-  onSelect: (selection: Selection) => void;
+  onSelect: (selection: TripSelection) => void;
 }) {
+  const matrix = useRef<HTMLElement>(null);
   const { periodLabel, trips, monthData, days, hourRange } = analytics;
   const score = summarize(trips).score;
+
+  function selectRankedItem(group: Group, id: number) {
+    onRankedItem(group, id);
+    matrix.current?.scrollIntoView({ block: "start" });
+  }
+
   return (
     <section
       className="floating-panel analytics-panel"
@@ -86,10 +94,15 @@ export function AnalyticsPanel({
               hourRange={hourRange}
               onMonth={onMonth}
             />
-            <Ranking trips={trips} network={network} onSelect={onRankedItem} />
+            <Ranking
+              trips={trips}
+              network={network}
+              onSelect={selectRankedItem}
+            />
           </div>
           <Matrix
             key={monthId}
+            containerRef={matrix}
             trips={trips}
             network={network}
             month={monthId}

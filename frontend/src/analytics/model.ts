@@ -19,3 +19,9 @@ export interface Trip {
   deviation: number | null;
   status: Status;
 }
+
+export interface TripSelection {
+  heading: string;
+  date: string;
+  trips: Trip[];
+}

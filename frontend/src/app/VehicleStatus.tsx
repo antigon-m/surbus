@@ -11,7 +11,7 @@ export function VehicleStatus({
   live,
   count,
 }: {
-  live: LiveVehiclesState;
+  live?: LiveVehiclesState;
   count: number;
 }) {
   return (
@@ -20,21 +20,22 @@ export function VehicleStatus({
       aria-label="Обновление координат автобусов"
     >
       <strong>
-        {live.loading
+        {live?.loading
           ? "Загружаем автобусы…"
-          : live.error
+          : live?.error
             ? "Ошибка обновления автобусов"
             : !count
               ? "Нет координат автобусов"
-              : live.stale
+              : live?.stale
                 ? `Последние известные позиции · ${count}`
                 : `Автобусы на карте · ${count}`}
       </strong>
-      {live.freshest ? <p>GPS · {vehicleTime.format(live.freshest)}</p> : null}
-      {live.checkedAt ? (
+      {!live && <p>Симуляция движения</p>}
+      {live?.freshest ? <p>GPS · {vehicleTime.format(live.freshest)}</p> : null}
+      {live?.checkedAt ? (
         <p>Проверено · {vehicleTime.format(live.checkedAt)}</p>
       ) : null}
-      {live.stale && count > 0 && !live.error && (
+      {live?.stale && count > 0 && !live.error && (
         <p>API пока не передаёт свежие координаты.</p>
       )}
     </aside>

@@ -50,7 +50,7 @@ export function ApiStatus({
   } else if (
     routeLabel &&
     selectedDetails?.data &&
-    !selectedDetails.data.paths.length
+    !selectedDetails.data.directions.some(({ path }) => path.length > 1)
   ) {
     title = `Для маршрута №${routeLabel} нет линии`;
     detail = "В ответе API нет линии пассажирского направления.";

@@ -1,11 +1,11 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { AnalyticsPanel } from "../analytics/AnalyticsPanel";
-import type { Group } from "../analytics/model";
-import type { Selection } from "../analytics/ServiceMatrix";
+import type { Group, TripSelection } from "../analytics/model";
 import { TripDetails } from "../analytics/TripDetails";
 import { usePunctuality } from "../analytics/usePunctuality";
 import { defaultMonthId } from "../demo/months";
-import { demoNetwork } from "../demo/network";
+import { useDemoNetwork } from "../demo/useDemoNetwork";
+import { createDemoFleet } from "../demo/vehicleSimulation";
 import { CityMap } from "../map/CityMap";
 import type { MapLayer, MapPanel } from "../map/types";
 import { useLiveVehicles } from "../transport/useLiveVehicles";
@@ -36,6 +36,7 @@ function TransportMap({
   const [monthId, setMonth] = useState(defaultMonthId);
   const [dayType, setDayType] = useState("");
   const [routeId, setRoute] = useState("");
+  const [directionId, setDirection] = useState("");
   const [stopId, setStop] = useState("");
   const [partId, setPart] = useState("");
   const [matrixMode, setMatrixMode] = useState<Group>("route");
@@ -46,30 +47,50 @@ function TransportMap({
   const [panel, setPanel] = useState<MapPanel | null>(() =>
     window.matchMedia("(min-width: 860px)").matches ? "objects" : null,
   );
-  const [selection, setSelection] = useState<Selection | null>(null);
+  const [selection, setSelection] = useState<TripSelection | null>(null);
   const showStatistics = layer !== "scheme" || panel === "analytics";
   const api = useTransportNetwork(!demo, routeId, showAll || showStatistics);
   const live = useLiveVehicles(!demo && showVehicles);
-  const mapNetwork = demo ? demoNetwork : api.network;
+  const demoSource = useDemoNetwork(demo);
+  const mapNetwork = demo ? demoSource.network : api.network;
   const mapRoutes = mapNetwork.routes;
   const selectedRoute = mapRoutes.find((route) => route.id === Number(routeId));
+  const selectedDirection = selectedRoute?.directions.find(
+    ({ id }) => id === directionId,
+  );
+  const demoFleet = useMemo(() => {
+    if (demo && showVehicles) return createDemoFleet(mapRoutes);
+  }, [demo, showVehicles, mapRoutes]);
+  const simulatedVehicles = useMemo(
+    () =>
+      selectedRoute
+        ? demoFleet?.filter(
+            ({ routeNumber, directionId }) =>
+              routeNumber === selectedRoute.number &&
+              (!selectedDirection || directionId === selectedDirection.id),
+          )
+        : demoFleet,
+    [demoFleet, selectedRoute, selectedDirection],
+  );
   const vehicles = selectedRoute
     ? live.vehicles.filter(
-        ({ routeNumber }) => routeNumber === selectedRoute.number,
+        ({ routeNumber, directionId }) =>
+          routeNumber === selectedRoute.number &&
+          (!selectedDirection || directionId === selectedDirection.id),
       )
     : live.vehicles;
-  const statsLoading =
-    !demo && (!api.routes || !api.stations || api.pending > 0);
-  const availableStops = selectedRoute?.stopIds
-    ? mapNetwork.stops.filter((stop) =>
-        selectedRoute.stopIds?.includes(stop.id),
-      )
+  const statsLoading = demo
+    ? demoSource.loading
+    : !api.routes || !api.stations || api.pending > 0;
+  const availableStopIds = selectedDirection?.stopIds ?? selectedRoute?.stopIds;
+  const availableStops = availableStopIds
+    ? mapNetwork.stops.filter((stop) => availableStopIds.includes(stop.id))
     : mapNetwork.stops;
 
   const analytics = usePunctuality({
-    demo,
     mapRoutes,
     showStatistics,
+    showTrend: panel === "analytics",
     statsLoading,
     monthId,
     dayType,
@@ -89,6 +110,7 @@ function TransportMap({
       .join(" · ") || "Сургут · Все маршруты";
   const selectRoute = useCallback(
     (id: string) => {
+      if (id !== routeId) setDirection("");
       const route = mapRoutes.find((item) => item.id === Number(id));
       setStop((current) =>
         route && current && !route.stopIds?.includes(Number(current))
@@ -97,8 +119,15 @@ function TransportMap({
       );
       setRoute(id);
     },
-    [mapRoutes],
+    [mapRoutes, routeId],
   );
+
+  function selectDirection(id: string) {
+    const direction = selectedRoute?.directions.find((item) => item.id === id);
+    if (direction && stopId && !direction.stopIds.includes(Number(stopId)))
+      setStop("");
+    setDirection(id);
+  }
 
   const selectMapObject = useCallback(
     (group: Group, id: string) => {
@@ -119,12 +148,13 @@ function TransportMap({
   function selectLayer(next: MapLayer) {
     setLayer(next);
     if (next !== "scheme") setDirectoryMode(next);
-    if (!demo && next === "route" && !routeId) setShowAll(true);
+    if (next === "route" && !routeId) setShowAll(true);
   }
 
   function toggleAllRoutes() {
     if (!showAll) {
       setRoute("");
+      setDirection("");
       setStop("");
     }
     setShowAll(!showAll);
@@ -132,15 +162,19 @@ function TransportMap({
 
   function openRankedItem(group: Group, id: number) {
     if (group === "route") selectRoute(String(id));
-    else setStop(String(id));
+    else {
+      if (selectedDirection && !selectedDirection.stopIds.includes(id))
+        setDirection("");
+      setStop(String(id));
+    }
     setMatrixMode(group);
-    document.getElementById("matrix")?.scrollIntoView({ block: "start" });
   }
 
   function reset() {
     setMonth(defaultMonthId);
     setDayType("");
     setRoute("");
+    setDirection("");
     setStop("");
     setPart("");
   }
@@ -149,12 +183,15 @@ function TransportMap({
       <CityMap
         transport={mapNetwork}
         showMetrics={analytics.hasStatistics}
-        drawAll={demo || showAll}
+        drawAll={showAll}
         activePanel={panel}
-        frameAll={!demo && showAll && api.pending === 0}
+        frameAll={showAll && (demo ? !demoSource.loading : api.pending === 0)}
         vehicles={vehicles}
+        demoFleet={simulatedVehicles}
         staleVehicles={live.stale}
         routeId={routeId}
+        selectedDirection={selectedDirection}
+        onDirection={selectDirection}
         stopId={stopId}
         trips={analytics.networkTrips}
         layer={layer}
@@ -183,8 +220,21 @@ function TransportMap({
         onToggleVehicles={() => setShowVehicles((current) => !current)}
       />
       {!demo && <ApiStatus api={api} routeLabel={selectedRoute?.number} />}
-      {!demo && showVehicles && (
-        <VehicleStatus live={live} count={vehicles.length} />
+      {demo && (demoSource.loading || demoSource.error) && (
+        <aside className="api-status" role="status">
+          <strong>
+            {demoSource.error
+              ? "Не удалось загрузить сеть для демо"
+              : "Загружаем маршруты и остановки…"}
+          </strong>
+          {demoSource.error && <p>{demoSource.error}</p>}
+        </aside>
+      )}
+      {showVehicles && (
+        <VehicleStatus
+          live={demo ? undefined : live}
+          count={simulatedVehicles?.length ?? vehicles.length}
+        />
       )}
       {panel === "settings" && (
         <MapFilters
@@ -195,10 +245,13 @@ function TransportMap({
           stopId={stopId}
           routes={mapRoutes}
           stops={availableStops}
+          directions={selectedRoute?.directions ?? []}
+          directionId={selectedDirection?.id ?? ""}
           onMonth={setMonth}
           onDayType={setDayType}
           onPart={setPart}
           onRoute={selectRoute}
+          onDirection={selectDirection}
           onStop={setStop}
           onReset={reset}
           onClose={closePanel}

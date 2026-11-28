@@ -3,8 +3,12 @@ import { useMemo, useRef } from "react";
 import L from "leaflet";
 import { ratesBy, tolerance } from "../analytics/metrics";
 import type { Group, Trip } from "../analytics/model";
-import type { MapNetwork } from "../transport/model";
-import type { LiveVehicle } from "../transport/useLiveVehicles";
+import type { DemoFleet } from "../demo/vehicleSimulation";
+import type {
+  MapNetwork,
+  RouteDirection,
+  VehiclePosition,
+} from "../transport/model";
 import { fitMap } from "./fitMap";
 import { heatTones } from "./heatTones";
 import { MapDirectory } from "./MapDirectory";
@@ -20,9 +24,12 @@ interface CityMapProps {
   drawAll: boolean;
   activePanel: MapPanel | null;
   frameAll: boolean;
-  vehicles: LiveVehicle[];
+  vehicles: VehiclePosition[];
+  demoFleet?: DemoFleet;
   staleVehicles: boolean;
   routeId: string;
+  selectedDirection?: RouteDirection;
+  onDirection: (id: string) => void;
   stopId: string;
   trips: Trip[];
   layer: MapLayer;
@@ -43,8 +50,11 @@ export function CityMap({
   activePanel,
   frameAll,
   vehicles,
+  demoFleet,
   staleVehicles,
   routeId,
+  selectedDirection,
+  onDirection,
   stopId,
   trips,
   layer: displayLayer,
@@ -63,8 +73,16 @@ export function CityMap({
   const selectedRoute = routes.find((route) => String(route.id) === routeId);
   const selectedStop = stops.find((stop) => String(stop.id) === stopId);
   const [stopLat, stopLng] = selectedStop?.position ?? [];
-  const selectedPaths = selectedRoute?.paths;
-  const selectedStopIds = selectedRoute?.stopIds;
+  const selectedPaths = useMemo(
+    () =>
+      selectedDirection
+        ? [selectedDirection.path]
+        : selectedRoute?.directions
+            .map(({ path }) => path)
+            .filter((path) => path.length),
+    [selectedDirection, selectedRoute],
+  );
+  const selectedStopIds = selectedDirection?.stopIds ?? selectedRoute?.stopIds;
   const visibleStops = useMemo(
     () =>
       selectedStopIds
@@ -76,6 +94,10 @@ export function CityMap({
     selectedStop && routes.some((route) => route.stopIds !== null)
       ? routes.filter((route) => route.stopIds?.includes(selectedStop.id))
       : routes;
+  const routeColors = useMemo(
+    () => new Map(routes.map(({ number, color }) => [number, color])),
+    [routes],
+  );
   const routeRates = useMemo(
     () =>
       ratesBy(
@@ -96,13 +118,19 @@ export function CityMap({
   );
   const overviewBounds = useMemo(() => {
     if (!frameAll) return cityBounds;
-    const bounds = L.latLngBounds(routes.flatMap(({ paths }) => paths.flat()));
+    const bounds = L.latLngBounds(
+      routes.flatMap(({ directions }) =>
+        directions.flatMap(({ path }) => path),
+      ),
+    );
     return bounds.isValid() ? bounds : cityBounds;
   }, [frameAll, routes]);
 
   useNetworkLayer({
+    map,
     network,
     selectedRoute,
+    selectedDirection,
     selectedStop,
     displayLayer,
     routeRates,
@@ -112,7 +140,7 @@ export function CityMap({
     visibleStops,
     drawAll,
   });
-  useVehicleLayer(map, vehicles, staleVehicles);
+  useVehicleLayer(map, vehicles, routeColors, staleVehicles, demoFleet);
   useMapViewport({
     map,
     host,
@@ -192,6 +220,8 @@ export function CityMap({
           displayLayer={displayLayer}
           selectedRoute={selectedRoute}
           selectedStop={selectedStop}
+          selectedDirection={selectedDirection}
+          onDirection={onDirection}
           showMetrics={showMetrics}
           routeRates={routeRates}
           stopRates={stopRates}

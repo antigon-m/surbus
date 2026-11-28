@@ -1,14 +1,7 @@
 import { monthDays } from "../analytics/calendar";
 import { tolerance } from "../analytics/metrics";
 import type { Trip } from "../analytics/model";
-import { months, type DemoMonth } from "./months";
-import { demoRoutes } from "./network";
-
-const gap = 43;
-
-export const demoTrips = new Map(
-  months.map((month, index) => [month.id, makeTrips(month, index, demoRoutes)]),
-);
+import type { DemoMonth } from "./months";
 
 export function makeNetworkTrips(
   month: DemoMonth,
@@ -23,7 +16,6 @@ export function makeNetworkTrips(
       stops: stopIds ?? [],
       rate: 67 + (Math.abs(id * 31) % 30),
     })),
-    true,
   );
 }
 
@@ -31,24 +23,18 @@ function makeTrips(
   month: DemoMonth,
   monthIndex: number,
   service: { id: number; stops: number[]; rate: number }[],
-  apiNetwork = false,
 ): Trip[] {
   const trips: Trip[] = [];
   const days = monthDays(month.id);
-  service.forEach((route, routeIndex) => {
+  service.forEach((route) => {
     if (!route.stops.length) return;
     for (const day of days) {
       const threshold =
         route.rate + [6, -6, 2, -15, -4, 6, 3][(day - 1) % 7] + month.variation;
-      for (let run = 0; run < (apiNetwork ? 6 : 22); run++) {
+      for (let run = 0; run < 6; run++) {
         const seed =
-          (run * 37 +
-            (apiNetwork ? route.id : routeIndex) * 17 +
-            day * 13 +
-            monthIndex * 19) %
-          100;
-        const missing =
-          (!apiNetwork && route.id === 45 && day === 3) || seed === 3;
+          (run * 37 + route.id * 17 + day * 13 + monthIndex * 19) % 100;
+        const missing = seed === 3;
         const missed = seed >= 98;
         let deviation: number | null = null;
         if (!missing && !missed) {
@@ -77,9 +63,7 @@ function makeTrips(
             day,
             route: route.id,
             stop,
-            plan: apiNetwork
-              ? 390 + run * 165 + (route.id % 30) + (stopIndex % 36) * 2
-              : 360 + run * gap + routeIndex * 5 + stopIndex * 6,
+            plan: 390 + run * 165 + (route.id % 30) + (stopIndex % 36) * 2,
             deviation,
             status,
           });

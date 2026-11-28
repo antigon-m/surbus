@@ -3,7 +3,8 @@ import type { CSSProperties, Ref } from "react";
 import { percent } from "../analytics/format";
 import { heatLevel } from "../analytics/metrics";
 import type { Group } from "../analytics/model";
-import type { MapRoute, MapStop } from "../transport/model";
+import type { MapRoute, MapStop, RouteDirection } from "../transport/model";
+import { DirectionFilter } from "./DirectionFilter";
 import { heatTones } from "./heatTones";
 import type { MapLayer } from "./types";
 
@@ -14,6 +15,8 @@ export function MapDirectory({
   displayLayer,
   selectedRoute,
   selectedStop,
+  selectedDirection,
+  onDirection,
   showMetrics,
   routeRates,
   stopRates,
@@ -32,6 +35,8 @@ export function MapDirectory({
   displayLayer: MapLayer;
   selectedRoute?: MapRoute;
   selectedStop?: MapStop;
+  selectedDirection?: RouteDirection;
+  onDirection: (id: string) => void;
   showMetrics: boolean;
   routeRates: ReadonlyMap<number, number | null>;
   stopRates: ReadonlyMap<number, number | null>;
@@ -111,6 +116,13 @@ export function MapDirectory({
               </button>
             </div>
           )
+        )}
+        {selectedRoute && (
+          <DirectionFilter
+            directions={selectedRoute.directions}
+            value={selectedDirection?.id ?? ""}
+            onChange={onDirection}
+          />
         )}
       </div>
       {mode === "route" ? (

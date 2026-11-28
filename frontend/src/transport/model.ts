@@ -14,11 +14,29 @@ export interface MapRoute {
   name: string;
   color: string;
   stopIds: number[] | null;
-  paths: LatLngTuple[][];
+  directions: RouteDirection[];
   label?: LatLngTuple;
+}
+
+export interface RouteDirection {
+  id: string;
+  label: string;
+  path: LatLngTuple[];
+  stopIds: number[];
 }
 
 export interface MapNetwork {
   routes: MapRoute[];
   stops: MapStop[];
+}
+
+export interface RouteGeometry {
+  directions: (Omit<RouteDirection, "stopIds"> & { stops: MapStop[] })[];
+}
+
+export interface VehiclePosition {
+  id: string;
+  routeNumber: string;
+  directionId?: string;
+  position: LatLngTuple;
 }
