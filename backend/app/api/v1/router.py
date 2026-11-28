@@ -25,6 +25,7 @@ from app.api.v1.endpoints import (
     news,
     poll,
     reference_data,
+    reference_schedule,
     road_event,
     system_windows,
     transport_portal,
@@ -55,6 +56,7 @@ rest_router.include_router(vehicle_animation.rest_router)
 rest_router.include_router(vehicle_info.rest_router)
 rest_router.include_router(vehicle_position.rest_router)
 rest_router.include_router(reference_data.rest_router)
+rest_router.include_router(reference_schedule.rest_router)
 rest_router.include_router(news.rest_router)
 rest_router.include_router(poll.rest_router)
 rest_router.include_router(web_claim.rest_router)

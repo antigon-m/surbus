@@ -4,10 +4,16 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
+from fastapi.responses import JSONResponse
 
 from app.api.v1.router import api_router, command_router
 from app.core.config import settings
+from app.services.reference_schedule import (
+    ReferenceScheduleConflict,
+    ReferenceScheduleNotFound,
+    ReferenceScheduleValidation,
+)
 from app.services.vehicle_collector import VehicleCollector
 
 OPENAPI_TAGS = [
@@ -81,6 +87,13 @@ OPENAPI_TAGS = [
         ),
     },
     {
+        "name": "REST API: Reference schedules",
+        "description": (
+            "REST-ресурсы редактирования эталонных расписаний: сезоны, варианты "
+            "рейсов, остановки и импорт xlsx без учётных данных контроллера."
+        ),
+    },
+    {
         "name": "REST API: News",
         "description": "REST-ресурсы новостей портала без учётных данных контроллера.",
     },
@@ -135,6 +148,42 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
                 await task
 
 
+async def _reference_schedule_not_found(
+    _request: Request,
+    exc: Exception,
+) -> JSONResponse:
+    """Преобразовать отсутствие записи расписания в HTTP 404."""
+
+    return JSONResponse(
+        status_code=status.HTTP_404_NOT_FOUND,
+        content={"detail": str(exc)},
+    )
+
+
+async def _reference_schedule_conflict(
+    _request: Request,
+    exc: Exception,
+) -> JSONResponse:
+    """Преобразовать конфликт расписания в HTTP 409."""
+
+    return JSONResponse(
+        status_code=status.HTTP_409_CONFLICT,
+        content={"detail": str(exc)},
+    )
+
+
+async def _reference_schedule_validation(
+    _request: Request,
+    exc: Exception,
+) -> JSONResponse:
+    """Преобразовать ошибку данных расписания в HTTP 422."""
+
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content={"detail": str(exc)},
+    )
+
+
 def create_application() -> FastAPI:
     """Создать и настроить приложение FastAPI."""
 
@@ -145,6 +194,18 @@ def create_application() -> FastAPI:
         debug=settings.DEBUG,
         openapi_tags=OPENAPI_TAGS,
         lifespan=lifespan,
+    )
+    application.add_exception_handler(
+        ReferenceScheduleNotFound,
+        _reference_schedule_not_found,
+    )
+    application.add_exception_handler(
+        ReferenceScheduleConflict,
+        _reference_schedule_conflict,
+    )
+    application.add_exception_handler(
+        ReferenceScheduleValidation,
+        _reference_schedule_validation,
     )
 
     # Команды протокола доступны как по исходным путям, так и под

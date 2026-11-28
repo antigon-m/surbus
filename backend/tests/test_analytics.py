@@ -12,7 +12,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models.reference_schedule import DayType, ReferenceSchedule, Trip, TripVariant
+from app.db.models.reference_schedule import ReferenceSchedule, ScheduleVariant, Season
 from app.db.models.route import Route, RouteStation, RouteSubroute
 from app.db.models.station import Station
 from app.db.models.vehicle_position import VehiclePosition
@@ -111,10 +111,10 @@ async def reference(session: AsyncSession) -> AsyncIterator[None]:
     yield
 
 
-def _plan(hour: int, minute: int) -> dt.datetime:
+def _plan(hour: int, minute: int) -> dt.time:
     """Плановое время расписания на фиксированной дате."""
 
-    return dt.datetime(2000, 1, 1, hour, minute)
+    return dt.time(hour, minute)
 
 
 def _far_position(
@@ -483,27 +483,26 @@ async def test_overview_uses_reference_schedule(
 ) -> None:
     """Плановая норма берётся из расписания, а пропуски считаются от него."""
 
-    weekdays = DayType(name="weekdays")
-    weekends = DayType(name="weekends")
-    session.add_all([weekdays, weekends])
-    await session.flush()
-
-    morning = Trip()
-    evening = Trip()
-    session.add_all([morning, evening])
-    await session.flush()
-
-    weekday_variant = TripVariant(
-        route_id=1,
-        trip_id=morning.id,
-        day_type_id=weekdays.id,
-        start_time=_plan(10, 15),
+    season = Season(
+        name="Портал",
+        start_date=dt.date(2000, 1, 1),
+        end_date=dt.date(2100, 12, 31),
     )
-    weekend_variant = TripVariant(
+    session.add(season)
+    await session.flush()
+
+    weekday_variant = ScheduleVariant(
         route_id=1,
-        trip_id=evening.id,
-        day_type_id=weekends.id,
+        start_time=_plan(10, 15),
+        season_id=season.id,
+        is_for_labor_days=True,
+    )
+    weekend_variant = ScheduleVariant(
+        route_id=1,
         start_time=_plan(11, 0),
+        season_id=season.id,
+        is_for_saturdays=True,
+        is_for_sundays_holydays=True,
     )
     session.add_all([weekday_variant, weekend_variant])
     await session.flush()

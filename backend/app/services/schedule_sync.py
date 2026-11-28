@@ -6,9 +6,9 @@
 всем остановкам портал не публикует — данные есть только на конечных
 остановках подмаршрутов, поэтому импортируются именно они.
 
-Каждое отправление превращается в рейс (``Trip``) с вариантом
-(``TripVariant``) и записями прохождения остановок (``ReferenceSchedule``).
-Импорт идемпотентен: варианты маршрута и типа дня удаляются перед вставкой.
+Каждое отправление превращается в вариант расписания (``ScheduleVariant``)
+и записи прохождения остановок (``ReferenceSchedule``). Импорт идемпотентен:
+варианты маршрута, сезона и набора флагов дней удаляются перед вставкой.
 
 Импорт выполняет только ``python -m app.cli sync-portal --what schedules``:
 конфигурация и БД не меняются автоматически.
@@ -22,10 +22,9 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.reference_schedule import (
-    DayType,
     ReferenceSchedule,
-    Trip,
-    TripVariant,
+    ScheduleVariant,
+    Season,
 )
 from app.db.models.route import Route, RouteStation, RouteSubroute
 from app.db.models.station import Station
@@ -37,6 +36,7 @@ _ROUTE_TYPE_CODES: dict[int, str] = {0: "Тр", 1: "А", 2: "Т", 3: "М", 4: "�
 _WEEKDAY = "weekdays"
 _WEEKEND = "weekends"
 _PLAN_BASE_DATE = dt.date(2000, 1, 1)
+_PORTAL_SEASON_NAME = "Портал"
 
 
 @dataclass(slots=True)
@@ -157,29 +157,47 @@ def representative_dates(today: dt.date | None = None) -> list[tuple[dt.date, st
     return [(tuesday, _WEEKDAY), (saturday, _WEEKEND)]
 
 
-async def _day_type(session: AsyncSession, name: str) -> DayType:
-    """Найти или создать тип дня расписания."""
+async def _season_for_date(session: AsyncSession, date: dt.date) -> Season:
+    """Найти сезон, покрывающий дату, или создать служебный сезон портала."""
 
-    day_type = await session.scalar(select(DayType).where(DayType.name == name))
-    if day_type is None:
-        day_type = DayType(name=name)
-        session.add(day_type)
+    season = await session.scalar(
+        select(Season)
+        .where(Season.start_date <= date, Season.end_date >= date)
+        .order_by(Season.start_date.desc())
+    )
+    if season is not None:
+        return season
+    season = await session.scalar(select(Season).where(Season.name == _PORTAL_SEASON_NAME))
+    if season is None:
+        season = Season(
+            name=_PORTAL_SEASON_NAME,
+            start_date=dt.date(2000, 1, 1),
+            end_date=dt.date(2100, 12, 31),
+        )
+        session.add(season)
         await session.flush()
-    return day_type
+    return season
 
 
 async def _clear_variants(
     session: AsyncSession,
     route_id: int,
-    day_type_id: int,
+    season_id: int,
+    *,
+    labor: bool,
+    saturday: bool,
+    sunday: bool,
 ) -> None:
-    """Удалить ранее импортированные варианты маршрута и типа дня."""
+    """Удалить ранее импортированные варианты маршрута с теми же флагами."""
 
     variant_ids = list(
         await session.scalars(
-            select(TripVariant.id).where(
-                TripVariant.route_id == route_id,
-                TripVariant.day_type_id == day_type_id,
+            select(ScheduleVariant.id).where(
+                ScheduleVariant.route_id == route_id,
+                ScheduleVariant.season_id == season_id,
+                ScheduleVariant.is_for_labor_days == labor,
+                ScheduleVariant.is_for_saturdays == saturday,
+                ScheduleVariant.is_for_sundays_holydays == sunday,
             )
         )
     )
@@ -188,21 +206,22 @@ async def _clear_variants(
     await session.execute(
         delete(ReferenceSchedule).where(ReferenceSchedule.trip_id.in_(variant_ids))
     )
-    await session.execute(delete(TripVariant).where(TripVariant.id.in_(variant_ids)))
-    await session.flush()
-    # Удаляем рейсы, у которых не осталось вариантов.
-    await session.execute(delete(Trip).where(~Trip.id.in_(select(TripVariant.trip_id))))
+    await session.execute(delete(ScheduleVariant).where(ScheduleVariant.id.in_(variant_ids)))
     await session.flush()
 
 
 async def _store_departures(
     session: AsyncSession,
     route_id: int,
-    day_type: DayType,
+    season_id: int,
     departures: list[Departure],
     station_ids: set[int],
+    *,
+    labor: bool,
+    saturday: bool,
+    sunday: bool,
 ) -> tuple[int, int]:
-    """Сохранить отправления как рейсы, варианты и записи расписания."""
+    """Сохранить отправления как варианты и записи расписания."""
 
     variants = points = 0
     for departure in departures:
@@ -213,14 +232,13 @@ async def _store_departures(
         ]
         if not entries:
             continue
-        trip = Trip()
-        session.add(trip)
-        await session.flush()
-        variant = TripVariant(
+        variant = ScheduleVariant(
             route_id=route_id,
-            trip_id=trip.id,
-            day_type_id=day_type.id,
-            start_time=departure.start_time,
+            season_id=season_id,
+            start_time=departure.start_time.time(),
+            is_for_labor_days=labor,
+            is_for_saturdays=saturday,
+            is_for_sundays_holydays=sunday,
         )
         session.add(variant)
         await session.flush()
@@ -229,7 +247,7 @@ async def _store_departures(
                 ReferenceSchedule(
                     trip_id=variant.id,
                     station_id=station_id,
-                    time=moment,
+                    time=moment.time(),
                 )
             )
             points += 1
@@ -321,8 +339,20 @@ async def sync_schedules(
             continue
         rtype = route_type_code(route)
         imported = False
-        for sid in sids:
-            for date, day_type_name in dates:
+        for date, day_type_name in dates:
+            season = await _season_for_date(session, date)
+            labor = day_type_name == _WEEKDAY
+            saturday = day_type_name == _WEEKEND
+            sunday = day_type_name == _WEEKEND
+            await _clear_variants(
+                session,
+                route.id,
+                season.id,
+                labor=labor,
+                saturday=saturday,
+                sunday=sunday,
+            )
+            for sid in sids:
                 payload = await client.call(
                     "getStationSchedulesFull.php",
                     {
@@ -337,14 +367,15 @@ async def sync_schedules(
                 departures = parse_departures(payload)
                 if not departures:
                     continue
-                day_type = await _day_type(session, day_type_name)
-                await _clear_variants(session, route.id, day_type.id)
                 variants, points = await _store_departures(
                     session,
                     route.id,
-                    day_type,
+                    season.id,
                     departures,
                     station_ids,
+                    labor=labor,
+                    saturday=saturday,
+                    sunday=sunday,
                 )
                 stats.variants += variants
                 stats.points += points

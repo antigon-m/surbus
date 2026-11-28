@@ -12,6 +12,7 @@ from app.repositories.analytics import AnalyticsRepository
 from app.repositories.auth import UserSessionRepository, WebUserRepository
 from app.repositories.news import NewsRepository
 from app.repositories.poll import PollRepository
+from app.repositories.reference_schedule import ReferenceScheduleRepository
 from app.repositories.region import RegionRepository
 from app.repositories.road_event import RoadEventRepository
 from app.repositories.route import RouteRepository
@@ -32,6 +33,7 @@ from app.services.auth import AuthService
 from app.services.controller import ControllerAuthorizer
 from app.services.news import NewsService
 from app.services.poll import PollService
+from app.services.reference_schedule import ReferenceScheduleService
 from app.services.region import RegionService
 from app.services.road_event import RoadEventService
 from app.services.route import RouteService
@@ -189,6 +191,14 @@ def get_analytics_service(session: SessionDep) -> AnalyticsService:
     return AnalyticsService(AnalyticsRepository(session), settings.ANALYTICS)
 
 
+def get_reference_schedule_service(
+    session: SessionDep,
+) -> ReferenceScheduleService:
+    """Создать сервис редактирования эталонных расписаний."""
+
+    return ReferenceScheduleService(ReferenceScheduleRepository(session))
+
+
 ControllerAuthorizerDep = Annotated[
     ControllerAuthorizer,
     Depends(get_controller_authorizer),
@@ -276,4 +286,8 @@ PollServiceDep = Annotated[
 AnalyticsServiceDep = Annotated[
     AnalyticsService,
     Depends(get_analytics_service),
+]
+ReferenceScheduleServiceDep = Annotated[
+    ReferenceScheduleService,
+    Depends(get_reference_schedule_service),
 ]
