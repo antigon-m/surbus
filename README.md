@@ -59,7 +59,7 @@ source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 cp .env.example .env
 
-alembic upgrade head               # создать схему БД
+python -m alembic upgrade head      # создать схему БД
 python -m app.cli seed-demo        # необязательно: демо-окна, адреса и пользователь
 uvicorn app.main:app --reload
 ```
@@ -75,7 +75,7 @@ uvicorn app.main:app --reload
 
 | Переменная | По умолчанию | Назначение |
 | --- | --- | --- |
-| `SURBUS_DATABASE_URL` | `sqlite+aiosqlite:///./surbus.db` | URL БД для приложения |
+| `SURBUS_DATABASE_URL` | `sqlite+aiosqlite:///./surbus.db` | URL БД; относительный путь SQLite считается от `backend/` |
 | `SURBUS_SQL_ECHO` | `false` | Логировать SQL |
 | `SURBUS_API_V1_PREFIX` | `/api/v1` | Префикс версионированного API |
 | `SURBUS_ADDRESS_SEARCH_RADIUS_M` | `500` | Радиус поиска адреса, метры |
@@ -107,11 +107,15 @@ uvicorn app.main:app --reload
 ### SQLite → PostgreSQL
 
 Приложение использует один и тот же асинхронный URL; Alembic автоматически
-преобразует его в синхронный для миграций.
+преобразует его в синхронный для миграций. Относительный путь SQLite
+(`sqlite+aiosqlite:///./surbus.db`) разрешается от каталога `backend`, а не от
+текущего каталога процесса, поэтому база всегда одна и та же — независимо от
+того, откуда запущены приложение и Alembic. Файл `.env` также читается из
+`backend/`.
 
 ```bash
 export SURBUS_DATABASE_URL=postgresql+psycopg://surbus:surbus@localhost:5432/surbus
-alembic upgrade head
+python -m alembic upgrade head
 uvicorn app.main:app --reload
 ```
 
@@ -901,11 +905,24 @@ make test-cov      # покрытие
 ## Миграции
 
 ```bash
-alembic upgrade head
-alembic revision --autogenerate -m "add table"
-alembic check
-alembic downgrade -1
+python -m alembic upgrade head
+python -m alembic revision --autogenerate -m "add table"
+python -m alembic check
+python -m alembic downgrade -1
 ```
+
+`python -m alembic` работает и там, где консольный скрипт `alembic` не
+установлен в активное окружение. Команды можно запускать из любого каталога:
+`script_location` и `prepend_sys_path` в `alembic.ini` заданы относительно
+самого файла (`%(here)s`), а URL SQLite — относительно `backend/`.
+
+Для SQLite включена проверка внешних ключей (`PRAGMA foreign_keys=ON` на
+каждом соединении): без неё `ON DELETE CASCADE` игнорировался бы и после
+удаления родительской записи оставались бы осиротевшие строки.
+
+`make db-check` показывает текущую ревизию и проверяет, что модели и
+миграции согласованы. Если база была отмечена удалённой пустой ревизией,
+выставьте актуальную вручную: `python -m alembic stamp 20261128_0008`.
 
 Первичная миграция создаёт таблицы `system_windows` и `address_points` с
 индексами, миграция `20261128_0002` — таблицы `vehicle_forecasts`,
@@ -936,7 +953,9 @@ docker compose exec api python -m app.cli seed-demo
 ```
 
 При старте контейнер применяет миграции (`alembic upgrade head`), затем
-запускает Uvicorn. PostgreSQL поднимается сервисом `db`.
+запускает Uvicorn. В образе консольный скрипт `alembic` установлен вместе с
+зависимостями. PostgreSQL поднимается сервисом `db`, а URL SQLite-привязка на
+контейнер не влияет: используется `postgresql+psycopg://`.
 
 ## Принятые проектные решения
 

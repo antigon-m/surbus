@@ -6,10 +6,46 @@
 ``SURBUS_CONTROLLER__T``).
 """
 
+from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Каталог ``backend`` (родитель ``app``): от него отсчитываются относительный
+# путь SQLite и файл ``.env``, чтобы результат не зависел от текущего каталога
+# процесса. ``parents[0]`` — ``core``, ``parents[1]`` — ``app``.
+# Пакет может быть установлен вне дерева проекта (``pip install .`` в образе):
+# тогда каталога ``backend`` рядом с кодом нет и опираемся на текущий каталог,
+# где лежат ``alembic.ini`` и база.
+_package_dir = Path(__file__).resolve().parents[2]
+BACKEND_DIR = _package_dir if (_package_dir / "alembic.ini").is_file() else Path.cwd()
+
+
+def _absolutize_sqlite_url(url: str) -> str:
+    """Сделать относительный путь SQLite-базы абсолютным от ``backend/``.
+
+    В ``sqlite+aiosqlite:///./surbus.db`` путь привязан к текущему каталогу
+    процесса: запуск приложения и Alembic из разных каталогов приводил бы к
+    разным файлам, в том числе к пустой базе без таблиц. Фиксируем путь
+    относительно каталога ``backend``.
+    """
+
+    if not url.startswith("sqlite"):
+        return url
+
+    scheme, separator, path = url.partition(":///")
+    if not separator or not path:
+        return url
+    if path == ":memory:" or path.startswith("file:"):
+        return url
+
+    candidate = Path(path)
+    if candidate.is_absolute():
+        return url
+
+    resolved = (BACKEND_DIR / candidate).resolve()
+    return f"{scheme}{separator}{resolved}"
 
 
 class ControllerSettings(BaseModel):
@@ -39,7 +75,7 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(
         env_prefix="SURBUS_",
-        env_file=".env",
+        env_file=str(BACKEND_DIR / ".env"),
         env_file_encoding="utf-8",
         env_nested_delimiter="__",
         extra="ignore",
@@ -59,8 +95,16 @@ class Settings(BaseSettings):
     # ``sqlite+aiosqlite`` используется для локальной разработки. Чтобы
     # перейти на PostgreSQL, задайте, например,
     # ``SURBUS_DATABASE_URL=postgresql+psycopg://user:pass@host:5432/surbus``.
+    # Относительный путь SQLite автоматически приводится к ``backend/surbus.db``.
     DATABASE_URL: str = "sqlite+aiosqlite:///./surbus.db"
     SQL_ECHO: bool = False
+
+    @field_validator("DATABASE_URL")
+    @classmethod
+    def _resolve_sqlite_path(cls, value: str) -> str:
+        """Привести относительный путь SQLite к абсолютному внутри ``backend``."""
+
+        return _absolutize_sqlite_url(value)
 
     ADDRESS_SEARCH_RADIUS_M: float = Field(
         default=500.0,
