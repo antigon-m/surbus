@@ -1,0 +1,55 @@
+.map-app {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  max-width: none;
+  padding: 0;
+  background: #edf1ee;
+}
+
+.map-brand,
+.layer-switcher,
+.map-tools,
+.floating-panel,
+.map-heat-legend {
+  border: 1px solid #d6e0ec;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 3px 16px #142b4922;
+}
+
+.floating-panel {
+  position: absolute;
+  z-index: 800;
+  top: 78px;
+  right: 18px;
+  width: min(313px, calc(100vw - 36px));
+  max-height: calc(100dvh - 195px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.floating-panel-heading {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  background: #fff;
+  border-bottom: 1px solid #e9eff7;
+}
+.floating-panel-heading h2 {
+  font: 750 16px/1.2 var(--display);
+  letter-spacing: -0.022em;
+}
+
+@media (max-width: 719px) {
+  .floating-panel {
+    top: 68px;
+    right: 10px;
+    width: min(313px, calc(100vw - 20px));
+    max-height: min(66dvh, calc(100dvh - 113px));
+  }
+}

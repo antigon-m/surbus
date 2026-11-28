@@ -1,0 +1,66 @@
+.filter {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  color: #485c77;
+  font-size: 12px;
+  font-weight: 600;
+}
+.select-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  color: #536e91;
+}
+.select-wrap > svg {
+  position: absolute;
+  left: 10px;
+  pointer-events: none;
+}
+.select-wrap > .chevron {
+  left: auto;
+  right: 9px;
+}
+.filter select {
+  appearance: none;
+  width: 100%;
+  min-height: 37px;
+  border: 1px solid #e0e7f2;
+  border-radius: 7px;
+  padding: 0 28px 0 32px;
+  background: #f7f9fd;
+  color: #233854;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.filter select:hover {
+  border-color: #a3bde8;
+}
+.reset-button {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  justify-content: center;
+  min-height: 37px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 7px;
+  font-size: 13px;
+  color: #4e6280;
+}
+.reset-button:hover {
+  background: #eaf1fc;
+  color: var(--forest);
+}
+
+.overlay-filters {
+  display: grid;
+  gap: 11px;
+  padding: 12px;
+}
+.overlay-filters .reset-button {
+  justify-self: start;
+}

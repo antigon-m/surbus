@@ -1,0 +1,72 @@
+.api-status {
+  position: absolute;
+  z-index: 550;
+  left: 18px;
+  bottom: 33px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  max-width: min(480px, calc(100% - 74px));
+  padding: 9px 10px;
+  border: 1px solid #d6e0ec;
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 3px 16px #142b4922;
+  font-size: 13px;
+}
+
+.api-status p {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.api-status button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: #eaf1fc;
+  color: #24558e;
+}
+
+@media (max-width: 719px) {
+  .api-status {
+    left: 10px;
+    bottom: 30px;
+  }
+
+  .has-objects .api-status {
+    bottom: calc(min(41dvh, 365px) + 34px);
+  }
+}
+
+.vehicle-status {
+  position: absolute;
+  z-index: 550;
+  left: 18px;
+  bottom: 108px;
+  max-width: calc(100% - 85px);
+  padding: 7px 10px;
+  border: 1px solid #d6e0ec;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 3px 16px #142b4922;
+  font-size: 12px;
+}
+
+.vehicle-status p {
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+@media (max-width: 719px) {
+  .vehicle-status {
+    left: 10px;
+  }
+  .has-objects .vehicle-status {
+    bottom: calc(min(41dvh, 365px) + 105px);
+  }
+}
