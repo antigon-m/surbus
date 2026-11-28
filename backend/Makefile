@@ -1,4 +1,4 @@
-.PHONY: install run docker-up docker-down lint format test test-cov migrate revision reset-db
+.PHONY: install run docker-up docker-down lint format test test-cov migrate revision reset-db seed-demo
 
 install:
 	python -m pip install -e ".[dev]"
@@ -34,3 +34,6 @@ revision:
 
 reset-db:
 	alembic downgrade base && alembic upgrade head
+
+seed-demo:
+	python -m app.cli seed-demo

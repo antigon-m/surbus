@@ -12,6 +12,8 @@ RUN apt-get update \
 
 COPY pyproject.toml README.md ./
 COPY app ./app
+COPY alembic.ini ./
+COPY alembic ./alembic
 
 RUN pip install --upgrade pip && pip install .
 
