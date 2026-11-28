@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.db.session import get_session
 from app.repositories.address_point import AddressPointRepository
+from app.repositories.analytics import AnalyticsRepository
 from app.repositories.auth import UserSessionRepository, WebUserRepository
 from app.repositories.news import NewsRepository
 from app.repositories.poll import PollRepository
@@ -23,8 +24,10 @@ from app.repositories.tag import TagRepository
 from app.repositories.vehicle_animation import VehicleAnimationRepository
 from app.repositories.vehicle_forecast import VehicleForecastRepository
 from app.repositories.vehicle_info import VehicleInfoRepository
+from app.repositories.vehicle_position import VehiclePositionRepository
 from app.repositories.web_claim import WebClaimRepository, WebClaimVoteRepository
 from app.services.address import AddressService
+from app.services.analytics import AnalyticsService
 from app.services.auth import AuthService
 from app.services.controller import ControllerAuthorizer
 from app.services.news import NewsService
@@ -41,6 +44,7 @@ from app.services.tag import TagService
 from app.services.vehicle_animation import VehicleAnimationService
 from app.services.vehicle_forecast import VehicleForecastService
 from app.services.vehicle_info import VehicleInfoService
+from app.services.vehicle_position import VehiclePositionService
 from app.services.web_claim import WebClaimService, WebClaimVoteService
 
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
@@ -167,10 +171,22 @@ def get_vehicle_info_service(session: SessionDep) -> VehicleInfoService:
     return VehicleInfoService(VehicleInfoRepository(session))
 
 
+def get_vehicle_position_service(session: SessionDep) -> VehiclePositionService:
+    """Создать сервис истории GPS-наблюдений транспорта."""
+
+    return VehiclePositionService(VehiclePositionRepository(session))
+
+
 def get_poll_service(session: SessionDep) -> PollService:
     """Создать сервис опросов."""
 
     return PollService(PollRepository(session))
+
+
+def get_analytics_service(session: SessionDep) -> AnalyticsService:
+    """Создать сервис статистики движения по GPS-наблюдениям."""
+
+    return AnalyticsService(AnalyticsRepository(session), settings.ANALYTICS)
 
 
 ControllerAuthorizerDep = Annotated[
@@ -249,7 +265,15 @@ VehicleInfoServiceDep = Annotated[
     VehicleInfoService,
     Depends(get_vehicle_info_service),
 ]
+VehiclePositionServiceDep = Annotated[
+    VehiclePositionService,
+    Depends(get_vehicle_position_service),
+]
 PollServiceDep = Annotated[
     PollService,
     Depends(get_poll_service),
+]
+AnalyticsServiceDep = Annotated[
+    AnalyticsService,
+    Depends(get_analytics_service),
 ]

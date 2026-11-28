@@ -1,9 +1,14 @@
 """Точка входа приложения FastAPI."""
 
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager, suppress
+
 from fastapi import FastAPI
 
 from app.api.v1.router import api_router, command_router
 from app.core.config import settings
+from app.services.vehicle_collector import VehicleCollector
 
 OPENAPI_TAGS = [
     # Протокольные команды: пути повторяют спецификацию контроллеров и
@@ -64,9 +69,9 @@ OPENAPI_TAGS = [
     {
         "name": "REST API: Transport portal",
         "description": (
-            "REST-ресурсы транспортного портала: прогнозы, расписания (включая "
-            "полное расписание остановки) и маршруты без учётных данных "
-            "контроллера."
+            "REST-ресурсы транспортного портала: прогнозы, расписания (включая полное "
+            "расписание остановки), маршруты, анимация движения и история GPS-наблюдений "
+            "без учётных данных контроллера."
         ),
     },
     {
@@ -99,10 +104,35 @@ OPENAPI_TAGS = [
         "description": ("REST-ресурсы авторизации: вход и выход без конверта команды."),
     },
     {
+        "name": "REST API: Analytics",
+        "description": (
+            "REST-ресурсы статистики движения: отчёт пунктуальности за месяц по "
+            "истории GPS-наблюдений и детализация прибытий по ячейке матрицы."
+        ),
+    },
+    {
         "name": "Health",
         "description": "Проверка работоспособности сервиса.",
     },
 ]
+
+
+@asynccontextmanager
+async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
+    """Запускать и останавливать фоновый сбор GPS-наблюдений."""
+
+    task: asyncio.Task[None] | None = None
+    if settings.COLLECTOR.enabled:
+        collector = VehicleCollector(settings.PORTAL, settings.COLLECTOR)
+        task = asyncio.create_task(collector.run(), name="vehicle-collector")
+
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
 
 
 def create_application() -> FastAPI:
@@ -114,6 +144,7 @@ def create_application() -> FastAPI:
         description=settings.DESCRIPTION,
         debug=settings.DEBUG,
         openapi_tags=OPENAPI_TAGS,
+        lifespan=lifespan,
     )
 
     # Команды протокола доступны как по исходным путям, так и под

@@ -1,13 +1,13 @@
 """Репозиторий маршрутов."""
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, NamedTuple
 
 from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.db.models.route import Route, RouteSubroute
+from app.db.models.route import Route, RoutePoint, RouteStation, RouteSubroute
 from app.schemas.route import RouteSortCondition, RouteSortField
 
 _COLUMNS: dict[RouteSortField, Any] = {
@@ -21,6 +21,61 @@ _COLUMNS: dict[RouteSortField, Any] = {
     RouteSortField.COMPANY_NAME: Route.company_name,
     RouteSortField.PRICE: Route.price,
 }
+
+
+class GeometryRouteRow(NamedTuple):
+    """Плоские поля маршрута для сборки геометрии."""
+
+    id: int
+    name: str
+    short_name: str
+    number: str
+    from_station: str
+    to_station: str
+    type: str
+    company_name: str
+    price: float
+
+
+class GeometrySubrouteRow(NamedTuple):
+    """Плоские поля подмаршрута для сборки геометрии."""
+
+    id: int
+    route_id: int
+    name: str
+
+
+class GeometryPointRow(NamedTuple):
+    """Плоские поля точки подмаршрута."""
+
+    subroute_id: int
+    lat: float
+    lng: float
+
+
+class GeometryStationRow(NamedTuple):
+    """Плоские поля остановки подмаршрута."""
+
+    subroute_id: int
+    id: int
+    name: str
+    description: str
+    lat: float
+    lng: float
+    direction: int
+
+
+class RouteGeometryRows(NamedTuple):
+    """Срезы колонок маршрутов, подмаршрутов, точек и остановок.
+
+    ``fetch_geometry`` возвращает готовые типизированные строки, которые
+    сервис группирует в сущности ответа без создания ORM-объектов.
+    """
+
+    routes: list[GeometryRouteRow]
+    subroutes: list[GeometrySubrouteRow]
+    points: list[GeometryPointRow]
+    stations: list[GeometryStationRow]
 
 
 def _escape_like(value: str) -> str:
@@ -97,3 +152,65 @@ class RouteRepository:
 
         result = await self._session.scalars(statement)
         return list(result.all())
+
+    async def fetch_geometry(self) -> "RouteGeometryRows":
+        """Вернуть геометрию всех маршрутов плоскими срезами колонок.
+
+        Запросы читают только нужные колонки и не создают ORM-объекты: на
+        полной геометрии маршрутов это заметно дешевле ``fetch_detailed``,
+        где ORM собирает десятки тысяч объектов точек и остановок.
+        """
+
+        routes = (
+            await self._session.execute(
+                select(
+                    Route.id,
+                    Route.name,
+                    Route.short_name,
+                    Route.number,
+                    Route.from_station,
+                    Route.to_station,
+                    Route.type,
+                    Route.company_name,
+                    Route.price,
+                ).order_by(Route.id.asc())
+            )
+        ).all()
+        subroutes = (
+            await self._session.execute(
+                select(
+                    RouteSubroute.id,
+                    RouteSubroute.route_id,
+                    RouteSubroute.name,
+                ).order_by(RouteSubroute.id.asc())
+            )
+        ).all()
+        points = (
+            await self._session.execute(
+                select(
+                    RoutePoint.subroute_id,
+                    RoutePoint.lat,
+                    RoutePoint.lng,
+                ).order_by(RoutePoint.subroute_id.asc(), RoutePoint.id.asc())
+            )
+        ).all()
+        stations = (
+            await self._session.execute(
+                select(
+                    RouteStation.subroute_id,
+                    RouteStation.id,
+                    RouteStation.name,
+                    RouteStation.description,
+                    RouteStation.lat,
+                    RouteStation.lng,
+                    RouteStation.direction,
+                ).order_by(RouteStation.subroute_id.asc(), RouteStation.id.asc())
+            )
+        ).all()
+
+        return RouteGeometryRows(
+            routes=[GeometryRouteRow(*row) for row in routes],
+            subroutes=[GeometrySubrouteRow(*row) for row in subroutes],
+            points=[GeometryPointRow(*row) for row in points],
+            stations=[GeometryStationRow(*row) for row in stations],
+        )

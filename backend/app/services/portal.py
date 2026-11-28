@@ -75,8 +75,17 @@ class PortalClient:
 
         await self._client.aclose()
 
-    async def call(self, command: str, data: dict[str, Any] | None = None) -> Any:
+    async def call(
+        self,
+        command: str,
+        data: dict[str, Any] | None = None,
+        *,
+        extra: dict[str, Any] | None = None,
+    ) -> Any:
         """Выполнить команду портала и вернуть её ``data``.
+
+        ``extra`` добавляет поля верхнего уровня конверта (например, ``w``
+        для запросов расписаний).
 
         :raises PortalError: если портал вернул ``r != "ok"``.
         """
@@ -87,6 +96,7 @@ class PortalClient:
             "cd": command,
             "reg": self._reg,
             "data": data or {},
+            **(extra or {}),
         }
         response = await self._client.post(f"{self._url}?{command}", json=payload)
         response.raise_for_status()

@@ -22,6 +22,7 @@ export function Matrix({
   containerRef,
   report,
   getTrips,
+  loadTrips,
   network,
   month,
   days,
@@ -34,6 +35,7 @@ export function Matrix({
   containerRef: Ref<HTMLElement>;
   report: AnalyticsReport;
   getTrips: (group: Group, id: number, day: number) => Trip[];
+  loadTrips?: (group: Group, id: number, day: number) => Promise<Trip[]>;
   network: MapNetwork;
   month: string;
   days: number[];
@@ -169,6 +171,9 @@ export function Matrix({
                               heading,
                               date,
                               trips: getTrips(mode, row.id, day),
+                              load: loadTrips
+                                ? () => loadTrips(mode, row.id, day)
+                                : undefined,
                             })
                           }
                         >

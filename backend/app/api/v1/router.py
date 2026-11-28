@@ -20,6 +20,7 @@ from fastapi import APIRouter
 
 from app.api.v1.endpoints import (
     address,
+    analytics,
     auth,
     news,
     poll,
@@ -29,6 +30,7 @@ from app.api.v1.endpoints import (
     transport_portal,
     vehicle_animation,
     vehicle_info,
+    vehicle_position,
     web_claim,
 )
 
@@ -51,12 +53,14 @@ rest_router.include_router(address.rest_router)
 rest_router.include_router(transport_portal.rest_router)
 rest_router.include_router(vehicle_animation.rest_router)
 rest_router.include_router(vehicle_info.rest_router)
+rest_router.include_router(vehicle_position.rest_router)
 rest_router.include_router(reference_data.rest_router)
 rest_router.include_router(news.rest_router)
 rest_router.include_router(poll.rest_router)
 rest_router.include_router(web_claim.rest_router)
 rest_router.include_router(road_event.rest_router)
 rest_router.include_router(auth.rest_router)
+rest_router.include_router(analytics.rest_router)
 
 api_router = APIRouter()
 api_router.include_router(command_router)

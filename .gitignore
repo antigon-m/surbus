@@ -153,6 +153,7 @@ activemq-data/
 
 # Environments
 .env
+.env.local
 .envrc
 .venv
 env/
@@ -209,6 +210,9 @@ cython_debug/
 # .vscode/
 # Temporary file for partial code execution
 tempCodeRunnerFile.py
+
+# Скачанные тайлы карты (генерируются `npm run tiles:download`)
+frontend/public/map-tiles/
 
 # Ruff stuff:
 .ruff_cache/

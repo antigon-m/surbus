@@ -2,10 +2,12 @@ import "./analytics.css";
 import { Gauge, X } from "lucide-react";
 import { useMemo, useRef } from "react";
 import type { MapNetwork } from "../transport/model";
+import { Carriers } from "./Carriers";
 import { Diagnostics } from "./Diagnostics";
 import { months } from "../demo/months";
 import { makeNetworkTrips } from "../demo/trips";
 import { tripFilter } from "./period";
+import { fetchTrips } from "./real";
 import { useAnalyticsReport } from "./useAnalyticsReport";
 import type { Group, TripSelection } from "./model";
 import { Ranking } from "./Ranking";
@@ -50,16 +52,17 @@ export function AnalyticsPanel({
   onSelect: (selection: TripSelection) => void;
 }) {
   const matrix = useRef<HTMLElement>(null);
-  const { periodLabel, days, hourRange } = analytics;
+  const { periodLabel, days, hourRange, realReport, demoEnabled } = analytics;
   const input = useMemo(
     () =>
-      statsLoading
+      statsLoading || realReport || !demoEnabled
         ? null
         : {
-            routes: network.routes.map(({ id, stopIds, carrier }) => ({
+            routes: network.routes.map(({ id, stopIds, carrier, number }) => ({
               id,
               stopIds,
               carrier,
+              number,
             })),
             monthId,
             dayType,
@@ -67,10 +70,37 @@ export function AnalyticsPanel({
             routeId,
             stopId,
           },
-    [statsLoading, network.routes, monthId, dayType, partId, routeId, stopId],
+    [
+      statsLoading,
+      realReport,
+      demoEnabled,
+      network.routes,
+      monthId,
+      dayType,
+      partId,
+      routeId,
+      stopId,
+    ],
   );
   const result = useAnalyticsReport(input);
-  const report = result?.report;
+  const report = realReport ?? result?.report;
+  const loadTrips = useMemo(
+    () =>
+      realReport
+        ? (group: Group, id: number, day: number) =>
+            fetchTrips({
+              month: monthId,
+              dayType,
+              partId,
+              routeId,
+              stopId,
+              day,
+              group,
+              id,
+            })
+        : undefined,
+    [realReport, monthId, dayType, partId, routeId, stopId],
+  );
 
   function getTrips(group: Group, id: number, day: number) {
     if (!input) return [];
@@ -109,16 +139,29 @@ export function AnalyticsPanel({
         <p className="analytics-content" role="status">
           {statsLoading
             ? "Загружаем маршруты и остановки для расчёта статистики…"
-            : result?.error
-              ? "Не удалось рассчитать статистику."
-              : "Рассчитываем статистику…"}
+            : analytics.realLoading
+              ? "Загружаем статистику портала…"
+              : !demoEnabled
+                ? "За период нет накопленных GPS-наблюдений."
+                : result?.error
+                  ? "Не удалось рассчитать статистику."
+                  : "Рассчитываем статистику…"}
         </p>
       ) : (
         <div className="analytics-content">
           <div className="analytics-summary">
             <div>
               <strong>{scope}</strong>
-              <p>Тестовая статистика · {periodLabel}</p>
+              <p>
+                {realReport ? "Данные портала (GPS)" : "Демо-статистика"} ·{" "}
+                {periodLabel}
+              </p>
+              {analytics.fallback && (
+                <p>Реальных наблюдений пока нет — показана демо-статистика.</p>
+              )}
+              {analytics.truncated && (
+                <p>Расчёт ограничен лимитом наблюдений; данные неполные.</p>
+              )}
               {incomplete && <p>Часть маршрутов отсутствует в расчёте.</p>}
             </div>
             <a href="#diagnostics" className="analytics-score">
@@ -135,20 +178,22 @@ export function AnalyticsPanel({
               monthId={monthId}
               hours={report.hours}
               hourRange={hourRange}
+              weatherAvailable={analytics.weatherAvailable}
               onMonth={onMonth}
             />
             <Ranking
               ranking={report.ranking}
-              carriers={report.carriers}
               network={network}
               onSelect={selectRankedItem}
             />
           </div>
+          <Carriers carriers={report.carriers} />
           <Matrix
             key={monthId}
             containerRef={matrix}
             report={report}
             getTrips={getTrips}
+            loadTrips={loadTrips}
             network={network}
             month={monthId}
             days={days}
@@ -158,7 +203,12 @@ export function AnalyticsPanel({
             stopId={stopId}
             onSelect={onSelect}
           />
-          <Diagnostics metrics={report.summary} intervals={report.intervals} />
+          <Diagnostics
+            metrics={report.summary}
+            intervals={report.intervals}
+            defects={report.defects}
+            planSources={report.planSources}
+          />
         </div>
       )}
     </section>

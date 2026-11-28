@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { buildNetwork } from "./buildNetwork";
 import type { RouteGeometry } from "./model";
-import { getRoute, loadRoutes, loadStations } from "./transportApi";
+import {
+  getRoute,
+  loadRouteGeometries,
+  loadRoutes,
+  loadStations,
+} from "./transportApi";
 
 type Result<T> = { data: T; error?: never } | { data?: never; error: string };
 type RouteDetails = Record<string, Result<RouteGeometry>>;
@@ -77,6 +82,7 @@ export function useTransportNetwork(
       .filter(({ id }) => loadAll || String(id) === requestedRoute)
       .map(({ id }) => id)
       .filter((id) => !cache.current[id]);
+    if (ids.length === 0) return;
 
     let index = 0;
     let updateTimer: number | undefined;
@@ -84,6 +90,9 @@ export function useTransportNetwork(
       window.clearTimeout(updateTimer);
       updateTimer = undefined;
       if (!signal.aborted) setDetails(cache.current);
+    }
+    function schedulePublish() {
+      updateTimer ??= window.setTimeout(publish, 120);
     }
 
     async function loadNext() {
@@ -103,13 +112,48 @@ export function useTransportNetwork(
         }
         if (signal.aborted) return;
         cache.current = { ...cache.current, [id]: result };
-        updateTimer ??= window.setTimeout(publish, 45);
+        schedulePublish();
       }
     }
 
-    void Promise.all(
-      Array.from({ length: Math.min(5, ids.length) }, loadNext),
-    ).then(publish);
+    async function loadOneByOne() {
+      await Promise.all(
+        Array.from({ length: Math.min(8, ids.length) }, loadNext),
+      );
+      publish();
+    }
+
+    /** Скачать все геометрии одним запросом, недостающие — по одному. */
+    async function loadBatch() {
+      let geometries: Map<number, RouteGeometry>;
+      try {
+        geometries = await loadRouteGeometries(
+          AbortSignal.any([signal, AbortSignal.timeout(20000)]),
+        );
+      } catch {
+        if (!signal.aborted) await loadOneByOne();
+        return;
+      }
+      if (signal.aborted) return;
+      const next = { ...cache.current };
+      for (const id of ids) {
+        const geometry = geometries.get(id);
+        if (geometry) next[id] = { data: geometry };
+      }
+      cache.current = next;
+      publish();
+      // Маршруты, которых не было в пакетном ответе, догружаем поштучно.
+      const missing = ids.filter((id) => !next[id]);
+      if (missing.length > 0 && !signal.aborted) {
+        index = 0;
+        ids.splice(0, ids.length, ...missing);
+        await loadOneByOne();
+      }
+    }
+
+    if (loadAll) void loadBatch();
+    else void loadOneByOne();
+
     return () => {
       controller.abort();
       window.clearTimeout(updateTimer);

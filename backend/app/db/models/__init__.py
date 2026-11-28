@@ -24,6 +24,7 @@ from app.db.models.system_window import SystemWindow
 from app.db.models.tag import Tag
 from app.db.models.vehicle_animation import VehicleAnimation
 from app.db.models.vehicle_forecast import VehicleForecast
+from app.db.models.vehicle_position import VehiclePosition
 from app.db.models.web_claim import (
     WebClaim,
     WebClaimImage,
@@ -60,6 +61,7 @@ __all__ = [
     "TripVariant",
     "VehicleAnimation",
     "VehicleForecast",
+    "VehiclePosition",
     "WebClaim",
     "WebClaimImage",
     "WebClaimStatus",

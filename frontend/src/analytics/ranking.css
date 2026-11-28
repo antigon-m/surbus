@@ -77,6 +77,29 @@ button.rank-row:hover {
 #ranking {
   scroll-margin-top: 15px;
 }
+.ranking-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.ranking-limit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ranking-limit select {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: inherit;
+  padding: 3px 6px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
 
 @media (max-width: 1180px) {
   .ranking .panel-heading {

@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 from sqlalchemy import func, select
 
-from app.core.config import settings
+from app.core.config import PortalSettings, settings
 from app.db.models.address_point import AddressPoint
 from app.db.models.auth import WebUser
 from app.db.models.system_window import SystemWindow
@@ -30,6 +30,8 @@ from app.services.portal_sync import (
     sync_stations,
     sync_tags,
 )
+from app.services.schedule_sync import sync_schedules
+from app.services.vehicle_collector import VehicleCollector
 from app.utils.security import hash_password
 
 DEMO_WINDOWS: tuple[dict[str, Any], ...] = (
@@ -105,13 +107,19 @@ def _parse_ids(value: str | None) -> list[int] | None:
     return [int(token) for token in value.split(",") if token.strip()]
 
 
-async def _sync_portal(args: argparse.Namespace) -> None:
+def _portal_settings(args: argparse.Namespace) -> PortalSettings:
+    """Собрать настройки портала с учётом переопределений из CLI."""
+
     overrides: dict[str, Any] = {}
     for field in ("base_url", "ct", "reg", "token"):
-        value = getattr(args, field)
+        value = getattr(args, field, None)
         if value is not None:
             overrides["t" if field == "token" else field] = value
-    portal = settings.PORTAL.model_copy(update=overrides)
+    return settings.PORTAL.model_copy(update=overrides)
+
+
+async def _sync_portal(args: argparse.Namespace) -> None:
+    portal = _portal_settings(args)
 
     route_ids = _parse_ids(args.rids)
     stats = SyncStats()
@@ -160,11 +168,51 @@ async def _sync_portal(args: argparse.Namespace) -> None:
             stats.animations = animation.animations
             stats.animations_removed = animation.animations_removed
 
+        if args.what in ("schedules", "all"):
+            schedules = await sync_schedules(session, client, limit=args.schedule_limit)
+            stats.schedules = schedules.routes
+            stats.schedule_points = schedules.points
+
     await engine.dispose()
 
     print("Синхронизация с порталом завершена.")
     for line in stats.lines():
         print(f"  {line}")
+
+
+async def _collect(args: argparse.Namespace) -> None:
+    """Собрать GPS-наблюдения транспорта: один такт или цикл."""
+
+    collector_settings = settings.COLLECTOR.model_copy(
+        update={
+            "interval_s": args.interval or settings.COLLECTOR.interval_s,
+            "store_history": not args.no_history,
+        }
+    )
+    collector = VehicleCollector(_portal_settings(args), collector_settings)
+
+    if args.once:
+        stats = await collector.poll_once()
+        await engine.dispose()
+        if stats is None:
+            raise RuntimeError("Не удалось выполнить сбор GPS")
+        print("Сбор GPS завершён.")
+        for line in stats.lines():
+            print(f"  {line}")
+        return
+
+    print(
+        f"Сбор GPS запущен: интервал {collector_settings.interval_s:g} с, "
+        f"история {'включена' if collector_settings.store_history else 'выключена'}. "
+        "Остановка — Ctrl+C."
+    )
+    try:
+        await collector.run()
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        pass
+    finally:
+        await engine.dispose()
+    print("Сбор GPS остановлен.")
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -186,7 +234,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     sync.add_argument(
         "--what",
-        choices=("all", "reference", "news", "animation"),
+        choices=("all", "reference", "news", "animation", "schedules"),
         default="all",
         help="Что синхронизировать (по умолчанию всё).",
     )
@@ -224,6 +272,35 @@ def main(argv: Sequence[str] | None = None) -> None:
         action="store_true",
         help="Не удалять из БД транспорт, отсутствующий в выдаче портала.",
     )
+    sync.add_argument(
+        "--schedule-limit",
+        type=int,
+        help="Ограничить число маршрутов при импорте расписаний (для отладки).",
+    )
+
+    collect = subparsers.add_parser(
+        "collect",
+        help="Собирать GPS-наблюдения транспорта с портала.",
+    )
+    collect.add_argument(
+        "--once",
+        action="store_true",
+        help="Выполнить один такт сбора и завершиться.",
+    )
+    collect.add_argument(
+        "--interval",
+        type=float,
+        help="Пауза между опросами, секунды (по умолчанию из настроек).",
+    )
+    collect.add_argument(
+        "--no-history",
+        action="store_true",
+        help="Обновлять только текущее состояние, не сохранять историю GPS.",
+    )
+    collect.add_argument("--base-url", help="URL apiRequest.php портала.")
+    collect.add_argument("--ct", type=int, help="Номер контроллера портала.")
+    collect.add_argument("--reg", type=int, help="Идентификатор региона.")
+    collect.add_argument("--token", help="Токен портала (по умолчанию публичный).")
     args = parser.parse_args(argv)
 
     if args.command == "seed-demo":
@@ -233,6 +310,11 @@ def main(argv: Sequence[str] | None = None) -> None:
             asyncio.run(_sync_portal(args))
         except (PortalError, httpx.HTTPError) as exc:
             parser.exit(status=2, message=f"Ошибка синхронизации: {exc}\n")
+    elif args.command == "collect":
+        try:
+            asyncio.run(_collect(args))
+        except (PortalError, httpx.HTTPError) as exc:
+            parser.exit(status=2, message=f"Ошибка сбора GPS: {exc}\n")
 
 
 if __name__ == "__main__":

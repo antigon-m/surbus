@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import type { Group, TripSelection } from "../analytics/model";
+import { analyticsSourcePreference } from "../analytics/real";
 import { usePunctuality } from "../analytics/usePunctuality";
 import { defaultMonthId } from "../demo/months";
 import { useDemoNetwork } from "../demo/useDemoNetwork";
@@ -86,13 +87,17 @@ function TransportMap({
         : demoFleet,
     [demoFleet, selectedRoute, selectedDirection],
   );
-  const vehicles = selectedRoute
-    ? live.vehicles.filter(
-        ({ routeNumber, directionId }) =>
-          routeNumber === selectedRoute.number &&
-          (!selectedDirection || directionId === selectedDirection.id),
-      )
-    : live.vehicles;
+  const vehicles = useMemo(
+    () =>
+      selectedRoute
+        ? live.vehicles.filter(
+            ({ routeNumber, directionId }) =>
+              routeNumber === selectedRoute.number &&
+              (!selectedDirection || directionId === selectedDirection.id),
+          )
+        : live.vehicles,
+    [live.vehicles, selectedRoute, selectedDirection],
+  );
   const statsLoading = demo
     ? demoSource.loading
     : !api.routes ||
@@ -113,6 +118,8 @@ function TransportMap({
     partId,
     routeId,
     stopId,
+    source: demo ? "demo" : analyticsSourcePreference,
+    enabled: showStatistics,
   });
   const selectedStop = mapNetwork.stops.find(
     (stop) => String(stop.id) === stopId,

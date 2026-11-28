@@ -10,6 +10,7 @@ backend на FastAPI, реализующий протокол команд ко�
 - SQLite для локальной разработки и PostgreSQL для production через одну
   переменную окружения.
 - Строгая валидация запросов и единый конверт ответа команд.
+- Фоновый сбор GPS-наблюдений транспорта с портала и история для статистики.
 - Документированные эндпоинты (OpenAPI/Swagger).
 - Тесты всех эндпоинтов, авторизации, фильтрации/пагинации и геопоиска.
 
@@ -41,7 +42,7 @@ backend/
 │   ├── schemas/              # Pydantic-схемы запросов/ответов
 │   ├── services/             # бизнес-логика и авторизация
 │   ├── utils/                # хеширование паролей, токены сессий
-│   ├── cli.py                # консольные команды (seed-demo, sync-portal)
+│   ├── cli.py                # консольные команды (seed-demo, sync-portal, collect)
 │   └── main.py               # точка входа приложения
 └── tests/                    # pytest
 ```
@@ -95,6 +96,12 @@ uvicorn app.main:app --reload
 | `SURBUS_PORTAL__T` | `11111111-…-8a50a1d38366` | Публичный токен портала |
 | `SURBUS_PORTAL__TIMEOUT_S` | `30` | Таймаут HTTP-запроса, секунды |
 | `SURBUS_PORTAL__ANIMATION_BATCH` | `100` | Сколько `rids` отправлять в одном запросе анимации |
+| `SURBUS_COLLECTOR__ENABLED` | `false` | Запускать сбор GPS при старте приложения |
+| `SURBUS_COLLECTOR__INTERVAL_S` | `30` | Пауза между опросами портала, секунды |
+| `SURBUS_COLLECTOR__ROUTE_BATCH` | `100` | Сколько `rids` уходит в одном запросе анимации |
+| `SURBUS_COLLECTOR__STORE_HISTORY` | `true` | Сохранять историю в `vehicle_positions` |
+| `SURBUS_COLLECTOR__ANIMATION_RETENTION_MINUTES` | `30` | Срок хранения текущих анимаций (`0` — не удалять) |
+| `SURBUS_COLLECTOR__POSITIONS_RETENTION_DAYS` | `0` | Глубина истории GPS (`0` — хранить всё) |
 
 Элемент конфигурации сервера:
 
@@ -124,6 +131,36 @@ uvicorn app.main:app --reload
 export SURBUS_DATABASE_URL=postgresql+psycopg://surbus:surbus@localhost:5432/surbus
 python -m alembic upgrade head
 uvicorn app.main:app --reload
+```
+
+Если в пароле есть символы URL (`@`, `:`, `/`), их нужно закодировать:
+`COOL1337@busmaster` → `COOL1337%40busmaster`. После смены URL полезно
+выполнить `python -m alembic check`: команда подтверждает, что схема в БД
+совпадает с моделями. Для переноса данных из существующей SQLite-базы есть
+утилита `python -m scripts.migrate_sqlite_to_postgres` (см. docstring модуля).
+
+### БД за VPN: обёртка `scripts.tunneled`
+
+Если весь трафик завёрнут в VPN/прокси и прямой TCP до порта PostgreSQL
+недоступен, команду можно запустить через обёртку, которая поднимает
+локальный TCP-туннель к БД и подставляет его адрес в `SURBUS_DATABASE_URL`
+только для дочернего процесса:
+
+```bash
+python -m scripts.tunneled --bind-device wlan0 --bind-address 10.42.0.190 \
+    -- uvicorn app.main:app --reload --port 8000
+python -m scripts.tunneled --bind-device wlan0 --bind-address 10.42.0.190 \
+    -- python -m app.cli collect --once
+```
+
+Для локальной БД туннель не поднимается и команда запускается как есть.
+`--bind-device`/`--bind-address` привязывают исходящее соединение к
+физическому интерфейсу в обход VPN; вместо них можно указать
+`--proxy 127.0.0.1:10809` для HTTP `CONNECT`-прокси. В Makefile есть готовые
+цели `run-tunneled`, `collect-tunneled`, `collect-once-tunneled`:
+
+```bash
+make run-tunneled BIND_DEVICE=wlan0 BIND_ADDRESS=10.42.0.190
 ```
 
 ## Наполнение данными из портала
@@ -169,6 +206,95 @@ python -m app.cli sync-portal --what all         # всё перечисленн
 удобно обновлять по cron раз в минуту: полная синхронизация связей
 остановка→маршрут делает сотни запросов и нужна только при изменении
 маршрутной сети.
+
+### Постоянный сбор GPS
+
+Для статистики недостаточно текущей анимации: нужен временной ряд. Коллектор
+периодически вызывает `getVehiclesAnimation.php` и наполняет две таблицы:
+
+- `vehicle_animations` — последнее состояние транспорта (его отдаёт
+  `GET /api/v1/vehicles-animation`);
+- `vehicle_positions` — история GPS-меток: координаты, скорость, курс, маршрут,
+  статус, низкопольность и Wi-Fi.
+
+Пара `device_code` + `nav_time` уникальна, поэтому повторный опрос не создаёт
+дубликатов, а несколько процессов можно запускать без риска размножения
+строк. Включение — `SURBUS_COLLECTOR__ENABLED=true` (по умолчанию `false`),
+интервал — `SURBUS_COLLECTOR__INTERVAL_S`. Тот же такт можно выполнить вручную:
+
+```bash
+python -m app.cli collect --once              # один опрос и выход
+python -m app.cli collect --interval 15      # цикл до Ctrl+C
+python -m app.cli collect --once --no-history  # обновить только анимацию
+```
+
+Если БД доступна только через туннель (см. выше), используйте
+`make collect-once-tunneled BIND_DEVICE=... BIND_ADDRESS=...` или обёртку
+`python -m scripts.tunneled -- ... collect --once`.
+
+Очистка: `ANIMATION_RETENTION_MINUTES` удаляет устаревшие анимации, чтобы
+`maxkey` оставался монотонным, а `POSITIONS_RETENTION_DAYS` ограничивает
+глубину истории (`0` — хранить всё). Историю отдаёт
+`GET /api/v1/vehicles-positions`.
+
+## Статистика движения (аналитика)
+
+Портал не отдаёт архив поездок: его команды (`getVehiclesAnimation.php`,
+`getStationForecasts.php`) описывают только текущий момент. Поэтому статистика
+считается по собственной истории GPS-наблюдений, которую накапливает коллектор
+в таблице `vehicle_positions` (см. «Постоянный сбор GPS»).
+
+Алгоритм (`app/services/analytics.py`):
+
+1. Метки группируются по устройству и подмаршруту, а отрезок между двумя
+   соседними метками проверяется на пересечение с геозоной остановки
+   (радиус — `STOP_RADIUS_M`, по умолчанию 45 м).
+2. Посещения дедуплицируются (`VISIT_DEDUPE_S`), переводятся в местное время
+   (`UTC_OFFSET_HOURS`, по умолчанию Сургут — UTC+5) и фильтруются по типу
+   дня и части дня.
+3. Для пары «маршрут — остановка» за месяц ожидаемый интервал — медиана
+   фактических интервалов. Отклонение прибытия от `предыдущее + медиана`
+   даёт статус `onTime` / `late` / `early` при допуске `TOLERANCE_MINUTES`
+   (±3 мин).
+4. Идентификаторы остановок сопоставляются со справочником `stations` по
+   нормализованному имени и координатам — так же, как на фронтенде, поэтому
+   ключи рейтингов и тепловой матрицы совпадают с идентификаторами на карте.
+   Остановки вне справочника получают отрицательный идентификатор (FNV-1a).
+
+Ограничения:
+
+- расписания (`station_schedules`) и прогнозы в БД не заполняются, поэтому
+  «пунктуальность по расписанию» не считается — показатель отражает
+  регулярность движения относительно собственной медианы;
+- история копится только с момента запуска коллектора: за прошлые месяцы
+  данных нет, пока они не накопятся;
+- за один запрос обрабатывается не более `MAX_POSITIONS` меток (по умолчанию
+  500 000); при отсечении в ответе `meta.truncated = true`.
+
+Эндпоинты:
+
+- `GET /api/v1/analytics/overview` — отчёт за месяц: сводные показатели,
+  интервалы, рейтинги маршрутов и остановок, тепловая матрица, распределение
+  по часам, перевозчики и динамика по месяцам (`lookback`);
+- `GET /api/v1/analytics/trips` — детализация прибытий по ячейке матрицы
+  (`month`, `day`, `group`, `id`).
+
+Параметры `ANALYTICS` настраиваются переменными `SURBUS_ANALYTICS__*`
+(`UTC_OFFSET_HOURS`, `STOP_RADIUS_M`, `TOLERANCE_MINUTES`, `MAX_POSITIONS`
+и др.). Если за период нет наблюдений, отчёт возвращается пустым (`count = 0`,
+`rate = null`), а фронтенд при `VITE_ANALYTICS_SOURCE=auto` показывает
+демо-статистику.
+
+Расчёт кэшируется в памяти процесса (`TTLCache` в
+`app/services/analytics_cache.py`): посещения остановок кэшируются по окну
+времени и маршруту, готовые отчёты `overview` и `trips` — по параметрам
+запроса. Время жизни задаёт `SURBUS_ANALYTICS__CACHE_TTL_S` (по умолчанию
+30 с, `0` отключает кэш). Повторное открытие панели и смена фильтров в
+пределах TTL не запускают пересчёт.
+
+Полная геометрия маршрутов (`GET /api/v1/routes/geometry`) читается плоскими
+срезами колонок без ORM и кэшируется в `app/services/route.py`; TTL задаёт
+`SURBUS_ROUTE_GEOMETRY_CACHE_TTL_S` (по умолчанию 300 с, `0` отключает кэш).
 
 ## API
 
@@ -592,9 +718,11 @@ ownAnswerText}`. Повторный ответ того же `wuid` не сох�
 | `GET` | `/api/v1/station-schedules` | `sid`, `date`, `rid` (обязательные) |
 | `GET` | `/api/v1/station-schedules/full` | `sid`, `rtype`, `rnum` (обязательные), `date`, `rid` |
 | `GET` | `/api/v1/routes` | `q`, `sort`, `order`, `skip`, `take` |
+| `GET` | `/api/v1/routes/geometry` | — (все маршруты с геометрией одним ответом) |
 | `GET` | `/api/v1/routes/{route_id}` | `route_id` в пути |
 | `GET` | `/api/v1/station-routes` | `sid` (обязательный) |
 | `GET` | `/api/v1/vehicles-animation` | `curk`, `rids`, `sort`, `order`, `skip`, `take` |
+| `GET` | `/api/v1/vehicles-positions` | `deviceCode`, `rid`, `rnum`, `since`, `until`, `order`, `skip`, `take` |
 | `GET` | `/api/v1/regions` | — |
 | `GET` | `/api/v1/stations` | `q`, `skip`, `take` |
 | `GET` | `/api/v1/tags` | `forEntityTypeId` (необязательный) |
@@ -613,9 +741,11 @@ curl 'http://127.0.0.1:8000/api/v1/station-forecasts?sid=10'
 curl 'http://127.0.0.1:8000/api/v1/station-schedules?sid=10&date=2026-11-28&rid=5'
 curl 'http://127.0.0.1:8000/api/v1/station-schedules/full?sid=10&rtype=bus&rnum=1'
 curl 'http://127.0.0.1:8000/api/v1/routes?q=Центр&sort=name&order=asc&take=50'
+curl 'http://127.0.0.1:8000/api/v1/routes/geometry'
 curl 'http://127.0.0.1:8000/api/v1/routes/1'
 curl 'http://127.0.0.1:8000/api/v1/station-routes?sid=10'
 curl 'http://127.0.0.1:8000/api/v1/vehicles-animation?rids=1,2&sort=speed&order=desc&take=50'
+curl 'http://127.0.0.1:8000/api/v1/vehicles-positions?rid=1&since=2026-11-28T00:00:00&take=100'
 curl 'http://127.0.0.1:8000/api/v1/stations?q=Вокзал&take=20'
 curl 'http://127.0.0.1:8000/api/v1/tags?forEntityTypeId=63'
 curl 'http://127.0.0.1:8000/api/v1/news?take=20'
@@ -629,6 +759,10 @@ curl -X POST 'http://127.0.0.1:8000/api/v1/polls/1/answers' \
 
 `GET /api/v1/vehicles-animation` повторяет форму протокольного ответа —
 объект `{"maxkey": ..., "anims": [...]}`.
+
+`GET /api/v1/vehicles-positions` возвращает историю GPS-меток (по умолчанию —
+от новых к старым). Это собственный ресурс сервиса: данные собирает фоновый
+коллектор, поэтому `t`/`ct`/`reg` не нужны.
 
 ## Авторизация
 
@@ -903,8 +1037,8 @@ GET  /api/v1/road-event-types  — REST-вариант getRoadEventTypes.php
   команды протокола;
 - `REST API: System windows`, `REST API: Address`, `REST API: Transport portal`,
   `REST API: Reference data`, `REST API: News`, `REST API: Polls`,
-  `REST API: Web claims`, `REST API: Road events`, `REST API: Authorization` —
-  REST-ресурсы.
+  `REST API: Web claims`, `REST API: Road events`, `REST API: Authorization`,
+  `REST API: Analytics` — REST-ресурсы.
 
 ## Тесты
 
@@ -939,6 +1073,12 @@ make test-cov      # покрытие
 - анимация транспорта: список, `curk`, `rids`, сортировка, пагинация,
   авторизация `ct = 26`, REST-вариант (`maxkey`/`anims`, `garageNum`) и теги
   Swagger;
+- сбор GPS: запись анимаций и истории, идемпотентность по `device_code` +
+  `nav_time`, пакетные запросы `rids`, очистка устаревших анимаций и
+  REST-фильтры истории;
+- статистика движения: определение прибытий по геозонам, медианный интервал,
+  отклонения и статусы, фильтры типа дня и части дня, сопоставление остановок
+  со справочником, пустой отчёт, детализация `trips` и теги Swagger;
 - сведения о ТС: последний замер по `deviceCode`, вложенный маршрут, пустой
   результат, 422 без `deviceCode` и REST с 404;
 - опросы: список, вопросы и варианты ответа `order`, отправка ответов,
@@ -990,9 +1130,11 @@ python -m alembic downgrade -1
 (`road_event_types`, `road_event_statuses`), полных расписаний
 (`station_schedules_full`), а также колонки `road_events.status_id` и
 `vehicle_animations.garage_num`, а миграция `20261128_0008` — таблицы опросов
-(`polls`, `poll_questions`, `poll_options`, `poll_answers`). Модели используют
-`BigInteger` на PostgreSQL и `Integer` на SQLite, поэтому автоинкремент
-корректно работает в обеих СУБД.
+(`polls`, `poll_questions`, `poll_options`, `poll_answers`), миграция
+`20261128_0009` — историю GPS-наблюдений `vehicle_positions`, а
+`20261128_0010` приводит внешние ключи к типу первичных ключей
+(`BigInteger`). Модели используют `BigInteger` на PostgreSQL и `Integer` на
+SQLite, поэтому автоинкремент корректно работает в обеих СУБД.
 
 ## Docker
 
@@ -1022,6 +1164,12 @@ docker compose exec api python -m app.cli seed-demo
   `news`. Поле `time` расписания хранится строкой (`HH:MM`), поскольку состав
   вложенного объекта в спецификации не описан. `vehicleTagIds`, `tags` и
   `payload` полного расписания хранятся в JSON-колонках.
+- **Сбор статистики.** Текущее состояние транспорта и история GPS разделены:
+  `vehicle_animations` — последний срез (append/upsert по `key`),
+  `vehicle_positions` — неизменяемый временной ряд. Уникальность
+  (`device_code`, `nav_time`) делает сбор идемпотентным, а удаление старых
+  анимаций сохраняет монотонность `maxkey`: курсор `curk` у клиента не
+  сбрасывается.
 - **Обратный геокодинг без PostGIS.** Кандидаты отбираются запросом по
   bounding box, затем ранжируются точной формулой haversine в Python. Это
   сохраняет переносимость между SQLite и PostgreSQL; при больших объёмах

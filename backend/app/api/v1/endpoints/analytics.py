@@ -1,0 +1,153 @@
+"""REST-эндпоинты статистики движения транспорта.
+
+Ресурсы публикуются только под версионированным префиксом и не требуют учётных
+данных контроллера: показатели считаются по истории GPS-наблюдений, которую
+собирает фоновый коллектор сервиса.
+"""
+
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Query
+
+from app.api.deps import AnalyticsServiceDep
+from app.schemas.analytics import (
+    AnalyticsOverview,
+    AnalyticsOverviewData,
+    AnalyticsTrips,
+    AnalyticsTripsData,
+)
+
+rest_router = APIRouter(tags=["REST API: Analytics"])
+
+_MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
+
+DayType = Literal["", "weekdays", "weekends"]
+PartId = Literal["", "morning", "afternoon", "evening"]
+
+
+@rest_router.get(
+    "/analytics/overview",
+    response_model=AnalyticsOverview,
+    summary="Получить статистику движения за месяц (REST)",
+    description=(
+        "Считает пунктуальность и регулярность движения по накопленной истории "
+        "GPS-наблюдений (`vehicle_positions`). Норма прибытия для пары "
+        "«маршрут — остановка» — медиана фактических интервалов за месяц, поэтому "
+        "отчёт не зависит от расписаний портала.\n\n"
+        "Результат содержит сводные показатели, рейтинги маршрутов и остановок, "
+        "тепловую матрицу по дням, распределение по часам, рейтинг перевозчиков "
+        "и динамику по месяцам. Если истории за период нет, возвращается пустой "
+        "отчёт с нулями и `rate = null`.\n\n"
+        "Учётные данные контроллера (`t`, `ct`, `reg`) клиентом не передаются: "
+        "это собственный ресурс сервиса, а не команда протокола портала."
+    ),
+    response_description="Отчёт статистики за месяц.",
+)
+async def get_analytics_overview(
+    service: AnalyticsServiceDep,
+    month: Annotated[
+        str | None,
+        Query(
+            pattern=_MONTH_PATTERN,
+            description="Месяц в формате `YYYY-MM`. Без значения — текущий месяц.",
+        ),
+    ] = None,
+    day_type: Annotated[
+        DayType,
+        Query(alias="dayType", description="Тип дней: все, будни или выходные."),
+    ] = "",
+    part_id: Annotated[
+        PartId,
+        Query(
+            alias="partId",
+            description="Часть дня: утро (06–12), день (12–17), вечер (17–24).",
+        ),
+    ] = "",
+    route_id: Annotated[
+        int | None,
+        Query(alias="routeId", description="Идентификатор маршрута."),
+    ] = None,
+    stop_id: Annotated[
+        int | None,
+        Query(alias="stopId", description="Идентификатор остановки."),
+    ] = None,
+    lookback: Annotated[
+        int | None,
+        Query(
+            ge=1,
+            le=24,
+            description="Сколько месяцев назад показывать в динамике.",
+        ),
+    ] = None,
+) -> AnalyticsOverview:
+    """Вернуть статистику движения за месяц."""
+
+    data = AnalyticsOverviewData.model_validate(
+        {
+            "month": month,
+            "dayType": day_type,
+            "partId": part_id,
+            "routeId": route_id,
+            "stopId": stop_id,
+            "lookback": lookback,
+        }
+    )
+    return await service.overview(data)
+
+
+@rest_router.get(
+    "/analytics/trips",
+    response_model=AnalyticsTrips,
+    summary="Получить детализацию прибытий по ячейке матрицы (REST)",
+    description=(
+        "Возвращает наблюдённые прибытия для конкретного дня и маршрута или "
+        "остановки — для раскрытия ячейки тепловой матрицы отчёта.\n\n"
+        "Фильтры `dayType`, `partId`, `routeId` и `stopId` должны совпадать с "
+        "фильтрами запроса статистики, иначе детализация не совпадёт с матрицей."
+    ),
+    response_description="Список наблюдённых прибытий за день.",
+)
+async def get_analytics_trips(
+    service: AnalyticsServiceDep,
+    month: Annotated[
+        str,
+        Query(pattern=_MONTH_PATTERN, description="Месяц в формате `YYYY-MM`."),
+    ],
+    day: Annotated[int, Query(ge=1, le=31, description="День месяца.")],
+    group: Annotated[
+        Literal["route", "stop"],
+        Query(description="Группировка ячейки: маршрут или остановка."),
+    ],
+    id: Annotated[int, Query(ge=1, description="Идентификатор маршрута или остановки.")],
+    day_type: Annotated[
+        DayType,
+        Query(alias="dayType", description="Тип дней."),
+    ] = "",
+    part_id: Annotated[
+        PartId,
+        Query(alias="partId", description="Часть дня."),
+    ] = "",
+    route_id: Annotated[
+        int | None,
+        Query(alias="routeId", description="Фильтр по маршруту, как в отчёте."),
+    ] = None,
+    stop_id: Annotated[
+        int | None,
+        Query(alias="stopId", description="Фильтр по остановке, как в отчёте."),
+    ] = None,
+) -> AnalyticsTrips:
+    """Вернуть детализацию прибытий выбранной ячейки."""
+
+    data = AnalyticsTripsData.model_validate(
+        {
+            "month": month,
+            "day": day,
+            "group": group,
+            "id": id,
+            "dayType": day_type,
+            "partId": part_id,
+            "routeId": route_id,
+            "stopId": stop_id,
+        }
+    )
+    return await service.trips(data)

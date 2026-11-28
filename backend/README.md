@@ -60,3 +60,30 @@ python -m app.cli sync-portal --what all         # всё перечисленн
 `--what animation` по расписанию (например, раз в минуту). Полная
 синхронизация связей остановка→маршрут делает ≈457 запросов и нужна
 редко.
+
+## Постоянный сбор GPS
+
+Для статистики текущей анимации недостаточно: коллектор опрашивает портал и
+складывает историю в `vehicle_positions` (уникальность `device_code` +
+`nav_time`), а текущее состояние обновляет в `vehicle_animations`.
+
+```bash
+python -m app.cli collect --once   # один такт
+python -m app.cli collect          # цикл, интервал из настроек
+```
+
+Фоновый сбор при старте приложения включается переменной
+`SURBUS_COLLECTOR__ENABLED=true`, интервал — `SURBUS_COLLECTOR__INTERVAL_S`.
+Историю отдаёт `GET /api/v1/vehicles-positions`. Подробнее — в корневом
+README.
+
+Если PostgreSQL доступен только через туннель (VPN перекрывает прямой TCP),
+запускайте те же команды через обёртку:
+
+```bash
+python -m scripts.tunneled --bind-device wlan0 --bind-address 10.42.0.190 \
+    -- python -m app.cli collect --once
+```
+
+или используйте цели Makefile `collect-once-tunneled`, `collect-tunneled`,
+`run-tunneled` с переменными `BIND_DEVICE`/`BIND_ADDRESS`.

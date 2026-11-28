@@ -10,6 +10,21 @@ from sqlalchemy.pool import StaticPool
 from app.db.base import Base
 from app.db.session import get_session
 from app.main import app
+from app.services.analytics import clear_caches
+from app.services.route import clear_geometry_cache
+
+
+@pytest.fixture(autouse=True)
+def _clear_analytics_cache() -> None:
+    """Сбрасывать кэши статистики и геометрии маршрутов перед каждым тестом.
+
+    Кэши живут в памяти процесса, а тесты используют разные базы SQLite с
+    одинаковыми ключами. Без сброса тест мог бы получить результат,
+    посчитанный по данным другого теста.
+    """
+
+    clear_caches()
+    clear_geometry_cache()
 
 
 @pytest.fixture

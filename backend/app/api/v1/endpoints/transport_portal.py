@@ -12,7 +12,8 @@
 Те же команды доступны под ``settings.API_V1_PREFIX``. REST-ресурсы
 (``GET /api/v1/vehicle-forecasts``, ``GET /api/v1/station-forecasts``,
 ``GET /api/v1/station-schedules``, ``GET /api/v1/routes``,
-``GET /api/v1/routes/{route_id}``, ``GET /api/v1/station-routes``)
+``GET /api/v1/routes/geometry``, ``GET /api/v1/routes/{route_id}``,
+``GET /api/v1/station-routes``)
 опубликованы только под версионированным префиксом и не требуют передачи
 учётных данных контроллера.
 """
@@ -417,6 +418,26 @@ async def list_routes(
         )
 
     return await service.load(RoutesData(q=q, sort=sort_conditions, skip=skip, take=take))
+
+
+@rest_router.get(
+    "/routes/geometry",
+    response_model=list[RouteByIdEntity],
+    summary="Получить геометрию всех маршрутов (REST)",
+    description=(
+        "Возвращает все маршруты сразу с подмаршрутами, точками и остановками "
+        "одним ответом. Это пакетный вариант ``GET /api/v1/routes/{route_id}``: "
+        "он избавляет клиента от десятков последовательных запросов при "
+        "построении схемы движения и расчёте статистики.\n\n"
+        "Учётные данные контроллера (`t`, `ct`, `reg`) клиентом не "
+        "передаются: REST-эндпоинт использует конфигурацию сервера."
+    ),
+    response_description="Все маршруты с геометрией.",
+)
+async def list_routes_geometry(service: RouteServiceDep) -> list[RouteByIdEntity]:
+    """Вернуть геометрию всех маршрутов без авторизации по протоколу."""
+
+    return await service.load_geometry()
 
 
 @rest_router.get(

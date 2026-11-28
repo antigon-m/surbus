@@ -158,32 +158,21 @@ export function useNetworkLayer({
     }
 
     let zoom = NaN;
-    let lastVisible = "";
-    let grouped: ReturnType<typeof groupStops>;
-    let platforms: ReturnType<typeof separateStopPlatforms>;
-    const refreshStops = () => {
-      const nextZoom = instance.getZoom();
-      if (zoom !== nextZoom) {
-        zoom = nextZoom;
-        grouped = groupStops(instance, visibleStops, selectedStop?.id);
-        platforms = separateStopPlatforms(instance, grouped.singles, 29);
-        lastVisible = "";
-      }
+    let grouped: ReturnType<typeof groupStops> = { singles: [], clusters: [] };
+    let platforms: ReturnType<typeof separateStopPlatforms> = new Map();
+    const drawnStops = new Set<number>();
+    const drawnClusters = new Set<number>();
 
-      const bounds = instance.getBounds().pad(0.2);
-      const shownStops = grouped.singles.filter(
-        (stop) =>
-          stop.id === selectedStop?.id ||
-          bounds.contains(platforms.get(stop.id) ?? stop.position),
-      );
-      const shownClusters = grouped.clusters.filter(({ position }) =>
-        bounds.contains(position),
-      );
-      const signature = `${shownStops.map(({ id }) => id).join(",")}:${shownClusters.map(({ stops }) => stops[0].id).join(",")}`;
-      if (signature === lastVisible) return;
-      lastVisible = signature;
-      stationLayer.clearLayers();
-      for (const stop of shownStops) {
+    const addVisibleStops = () => {
+      const bounds = instance.getBounds().pad(0.4);
+      for (const stop of grouped.singles) {
+        if (drawnStops.has(stop.id)) continue;
+        if (
+          stop.id !== selectedStop?.id &&
+          !bounds.contains(platforms.get(stop.id) ?? stop.position)
+        )
+          continue;
+        drawnStops.add(stop.id);
         const position = platforms.get(stop.id);
         const muted = Boolean(selectedStop && selectedStop.id !== stop.id);
         if (position) {
@@ -207,11 +196,30 @@ export function useNetworkLayer({
           .on("click", () => onSelect("stop", String(stop.id)))
           .addTo(stationLayer);
       }
-      for (const cluster of shownClusters) {
+      for (const cluster of grouped.clusters) {
+        const key = cluster.stops[0].id;
+        if (drawnClusters.has(key) || !bounds.contains(cluster.position))
+          continue;
+        drawnClusters.add(key);
         stopClusterMarker(instance, cluster, Boolean(selectedStop)).addTo(
           stationLayer,
         );
       }
+    };
+
+    const refreshStops = () => {
+      const nextZoom = instance.getZoom();
+      if (zoom !== nextZoom) {
+        zoom = nextZoom;
+        grouped = groupStops(instance, visibleStops, selectedStop?.id);
+        platforms = separateStopPlatforms(instance, grouped.singles, 29);
+        stationLayer.clearLayers();
+        drawnStops.clear();
+        drawnClusters.clear();
+      }
+      // На панорамировании только ДОБАВЛЯЕМ новые остановки: уже нарисованные
+      // не удаляем и не пересоздаём, поэтому перетаскивание карты не тормозит.
+      addVisibleStops();
     };
 
     refreshDirection();
