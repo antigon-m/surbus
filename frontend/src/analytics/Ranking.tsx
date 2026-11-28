@@ -1,22 +1,68 @@
-import { ArrowRight, MapPin } from "lucide-react";
+import { ArrowRight, Building2, MapPin } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { MapNetwork } from "../transport/model";
 import { percent } from "./format";
-import { GroupChooser } from "./GroupChooser";
 import type { Group } from "./model";
 import type { AnalyticsReport } from "./report";
 
+const groups = [
+  ["route", "Маршруты"],
+  ["stop", "Остановки"],
+  ["carrier", "Перевозчики"],
+] as const;
+type RankingGroup = (typeof groups)[number][0];
+
+function CarrierRows({ carriers }: { carriers: AnalyticsReport["carriers"] }) {
+  return (
+    <>
+      {carriers.entries.length ? (
+        <ol className="ranking-list">
+          {carriers.entries.map(({ name, rate, routes, score }) => (
+            <li key={name} className="rank-row carrier-rank-row">
+              <span className="route-number">
+                <Building2 size={15} aria-hidden="true" />
+              </span>
+              <span className="route-info">
+                <span>{name}</span>
+                <small>
+                  {percent(rate)} в графике · Маршрутов в расчёте {routes}
+                </small>
+              </span>
+              <strong title="Индекс пунктуальности">
+                {score}
+                <span className="rank-unit"> / 100</span>
+              </strong>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="empty-panel">
+          Для выбранных фильтров нет данных по перевозчикам.
+        </p>
+      )}
+      {carriers.unassigned > 0 && (
+        <p className="empty-panel">
+          Исключено маршрутов без сведений о перевозчике · {carriers.unassigned}
+        </p>
+      )}
+    </>
+  );
+}
+
 export function Ranking({
   ranking,
+  carriers,
   network,
   onSelect,
 }: {
   ranking: AnalyticsReport["ranking"];
+  carriers: AnalyticsReport["carriers"];
   network: MapNetwork;
   onSelect: (group: Group, id: number) => void;
 }) {
-  const [group, setGroup] = useState<Group>("route");
+  const [group, setGroup] = useState<RankingGroup>("route");
   const ranked = useMemo(() => {
+    if (group === "carrier") return [];
     const items =
       group === "route"
         ? network.routes.map(({ id, name, number }) => ({ id, name, number }))
@@ -41,15 +87,31 @@ export function Ranking({
       <div className="panel-heading">
         <div>
           <h2>Рейтинг пунктуальности</h2>
-          <p>От меньшего индекса к большему</p>
+          <p>
+            {group === "carrier"
+              ? "Тестовая статистика · От меньшего индекса к большему"
+              : "От меньшего индекса к большему"}
+          </p>
         </div>
-        <GroupChooser
-          label="Группировка рейтинга"
-          value={group}
-          onChange={setGroup}
-        />
+        <div
+          className="segmented"
+          role="group"
+          aria-label="Группировка рейтинга"
+        >
+          {groups.map(([id, label]) => (
+            <button
+              key={id}
+              aria-pressed={group === id}
+              onClick={() => setGroup(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
-      {ranked.length ? (
+      {group === "carrier" ? (
+        <CarrierRows carriers={carriers} />
+      ) : ranked.length ? (
         <ol className="ranking-list">
           {ranked.map((item) => (
             <li key={item.id}>

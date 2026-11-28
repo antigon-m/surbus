@@ -1,4 +1,5 @@
 import type { MapNetwork, MapRoute, MapStop, RouteGeometry } from "./model";
+import { listedCarrier } from "./carrierDirectory";
 
 function stopKey({ name, position }: MapStop) {
   return `${name.toLowerCase().trim().replace(/\s+/g, " ")}:${position.join(",")}`;
@@ -23,7 +24,9 @@ export function buildNetwork(
   }
   const mapRoutes = routes.map((route) => {
     const data = details[route.id]?.data;
-    if (!data) return route;
+    const carrier =
+      data?.carrier ?? route.carrier ?? listedCarrier(route.number);
+    if (!data) return { ...route, carrier };
     const directions = data.directions.map(({ stops, ...direction }) => {
       const stopIds = stops.map((stop) => {
         const key = stopKey(stop);
@@ -38,6 +41,7 @@ export function buildNetwork(
     });
     return {
       ...route,
+      carrier,
       directions,
       stopIds: [...new Set(directions.flatMap(({ stopIds }) => stopIds))],
     };

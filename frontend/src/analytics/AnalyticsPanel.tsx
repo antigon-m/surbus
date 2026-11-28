@@ -56,7 +56,11 @@ export function AnalyticsPanel({
       statsLoading
         ? null
         : {
-            routes: network.routes.map(({ id, stopIds }) => ({ id, stopIds })),
+            routes: network.routes.map(({ id, stopIds, carrier }) => ({
+              id,
+              stopIds,
+              carrier,
+            })),
             monthId,
             dayType,
             partId,
@@ -135,6 +139,7 @@ export function AnalyticsPanel({
             />
             <Ranking
               ranking={report.ranking}
+              carriers={report.carriers}
               network={network}
               onSelect={selectRankedItem}
             />

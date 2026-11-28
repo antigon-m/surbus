@@ -19,8 +19,15 @@
   padding: 6px 3px;
   min-height: 41px;
 }
-.rank-row:hover {
+button.rank-row:hover {
   background: #f0f5fd;
+}
+.carrier-rank-row {
+  grid-template-columns: 31px minmax(0, 1fr) auto;
+}
+.carrier-rank-row .route-info > span:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .route-number {
   width: 29px;

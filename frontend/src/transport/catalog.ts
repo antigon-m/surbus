@@ -13,9 +13,11 @@ export interface Route {
   id: number;
   name: string;
   number: string;
+  companyName?: string | null;
 }
 export interface RouteDetails {
   id: number;
+  companyName?: string | null;
   subroutes?: {
     id?: number;
     name?: string;
@@ -73,6 +75,7 @@ export function toRoutes(routes: Route[]): MapRoute[] {
     number: route.number,
     name: route.name,
     color: colors[Math.abs(route.id) % colors.length],
+    carrier: route.companyName?.trim() || undefined,
     stopIds: null,
     directions: [],
   }));
@@ -104,6 +107,7 @@ export function toRouteGeometry(detail: RouteDetails): RouteGeometry {
     },
   );
   return {
+    carrier: detail.companyName?.trim() || undefined,
     directions: directions.map((direction) => ({
       ...direction,
       label: directions.some(

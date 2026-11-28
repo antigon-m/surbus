@@ -5,7 +5,7 @@ import type { Status } from "./model";
 import { cellKey, tripFilter, type Period } from "./period";
 
 export interface ReportInput extends Period {
-  routes: TripRoute[];
+  routes: (TripRoute & { carrier?: string })[];
   monthId: string;
   routeId: string;
   stopId: string;
@@ -51,6 +51,50 @@ function finish(groups: Map<number, Counts>) {
   return new Map(
     Array.from(groups, ([key, counts]) => [key, readCounts(counts)]),
   );
+}
+
+function rankCarriers(
+  routes: ReportInput["routes"],
+  routeGroups: Map<number, Counts>,
+) {
+  const carriers = new Map<string, Counts & { name: string; routes: number }>();
+  let unassigned = 0;
+  for (const { id, carrier } of routes) {
+    const route = routeGroups.get(id);
+    if (!route?.count) continue;
+    if (!carrier) {
+      unassigned++;
+      continue;
+    }
+    const key = carrier
+      .normalize("NFKC")
+      .replace(/\s+/g, " ")
+      .toLocaleLowerCase("ru");
+    const totals = carriers.get(key) ?? {
+      name: carrier,
+      routes: 0,
+      count: 0,
+      onTime: 0,
+      overTen: 0,
+    };
+    totals.routes++;
+    totals.count += route.count;
+    totals.onTime += route.onTime;
+    totals.overTen += route.overTen;
+    carriers.set(key, totals);
+  }
+  return {
+    entries: Array.from(carriers.values(), (totals) => ({
+      name: totals.name,
+      routes: totals.routes,
+      ...readCounts(totals),
+    })).sort(
+      (a, b) =>
+        (a.score ?? Infinity) - (b.score ?? Infinity) ||
+        a.name.localeCompare(b.name, "ru"),
+    ),
+    unassigned,
+  };
 }
 
 export function calculateReport(input: ReportInput) {
@@ -190,6 +234,7 @@ export function calculateReport(input: ReportInput) {
       missing: hasTrips ? missing : null,
     },
     ranking: { route: finish(routeGroups), stop: finish(stopGroups) },
+    carriers: rankCarriers(input.routes, routeGroups),
     cells: { route: finish(routeCells), stop: finish(stopCells) },
     hours: finish(hours),
   };

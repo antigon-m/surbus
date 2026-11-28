@@ -13,6 +13,7 @@ export interface MapRoute {
   number: string;
   name: string;
   color: string;
+  carrier?: string;
   stopIds: number[] | null;
   directions: RouteDirection[];
   label?: LatLngTuple;
@@ -32,6 +33,7 @@ export interface MapNetwork {
 
 export interface RouteGeometry {
   directions: (Omit<RouteDirection, "stopIds"> & { stops: MapStop[] })[];
+  carrier?: string;
 }
 
 export interface VehiclePosition {
