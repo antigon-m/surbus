@@ -492,6 +492,13 @@ curl 'http://127.0.0.1:8000/api/v1/addresses/nearest?lat=61.00418&lng=69.00195'
 открытый доступ без собственной аутентификации (reverse proxy, API-gateway
 или будущий слой пользовательских токенов) не следует.
 
+#### Эталонные расписания
+
+Под `/api/v1/reference-schedules` доступны CRUD сезонов, вариантов рейсов и
+остановок, а также импорт xlsx-файлов (`POST .../import`, `multipart/form-data`).
+Времена проверяются по эксплуатационному дню с началом в 03:00. Подробности —
+в [backend/README.md](backend/README.md).
+
 ## Транспортный портал
 
 Команды контроллера `Api10TransportPortalController` (`ct = 26`). Данные
