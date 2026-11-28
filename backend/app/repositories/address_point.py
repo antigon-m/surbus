@@ -4,7 +4,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.geo import BoundingBox
-from app.models.address_point import AddressPoint
+from app.db.models.address_point import AddressPoint
 
 
 class AddressPointRepository:

@@ -6,7 +6,7 @@ from typing import Any
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.system_window import SystemWindow
+from app.db.models.system_window import SystemWindow
 from app.schemas.system_window import (
     FilterCondition,
     FilterOperator,

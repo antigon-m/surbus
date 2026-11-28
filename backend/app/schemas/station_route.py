@@ -48,7 +48,7 @@ class StationRouteEntity(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-    id: int = Field(description="Идентификатор.")
+    id: str = Field(description="Идентификатор.")
     name: str = Field(description="Название.")
     short_name: str = Field(serialization_alias="shortName", description="Короткое название.")
     number: str = Field(description="Номер маршрута.")

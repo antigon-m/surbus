@@ -111,7 +111,7 @@ class RouteEntity(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-    id: int = Field(description="Идентификатор.")
+    id: str = Field(description="Идентификатор.")
     name: str = Field(description="Название.")
     number: str = Field(description="Номер.")
     route_type_id: int = Field(
@@ -147,7 +147,7 @@ class RouteByIdData(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    id: int | None = Field(
+    id: str | None = Field(
         default=None,
         description="Идентификатор маршрута. Без значения — все маршруты.",
     )
@@ -165,7 +165,7 @@ class RouteByIdRequest(BaseModel):
                     "ct": 26,
                     "cd": "getRouteById.php",
                     "reg": 86002,
-                    "data": {"id": 1},
+                    "data": {"id": "1"},
                 }
             ]
         },
@@ -199,10 +199,21 @@ class RouteStationEntity(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int = Field(description="Идентификатор остановки.")
+    station_id: int = Field(serialization_alias="stationId", description="Идентификатор остановки.")
     name: str = Field(description="Название.")
-    description: str = Field(description="Направление.")
-    lat: float = Field(description="Широта.")
-    lng: float = Field(description="Долгота.")
+    position_latitude: float = Field(
+        serialization_alias="positionLatitude",
+        description="Широта.",
+    )
+    position_longitude: float = Field(
+        serialization_alias="positionLongitude",
+        description="Долгота.",
+    )
+    direction_to: str | None = Field(
+        serialization_alias="directionTo",
+        default=None,
+        description="Направление остановки.",
+    )
     direction: int = Field(description="Азимут.")
 
 
@@ -228,7 +239,7 @@ class RouteByIdEntity(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-    id: int = Field(description="Идентификатор.")
+    id: str = Field(description="Идентификатор.")
     name: str = Field(description="Название.")
     short_name: str = Field(serialization_alias="shortName", description="Краткое название.")
     number: str = Field(description="Номер маршрута.")

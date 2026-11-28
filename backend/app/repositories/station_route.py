@@ -3,11 +3,14 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.route import Route, StationRoute
+from app.db.models.route import Route, RouteStation, RouteSubroute
 
 
 class StationRouteRepository:
-    """Доступ на чтение к связи ``station_routes`` и таблице ``routes``."""
+    """Доступ на чтение к маршрутам остановки.
+
+    Маршруты находятся по цепочке ``Route <- RouteSubroute <- RouteStation``.
+    """
 
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -17,8 +20,10 @@ class StationRouteRepository:
 
         statement = (
             select(Route)
-            .join(StationRoute, StationRoute.route_id == Route.id)
-            .where(StationRoute.station_id == station_id)
+            .join(RouteSubroute, RouteSubroute.route_id == Route.id)
+            .join(RouteStation, RouteStation.subroute_id == RouteSubroute.id)
+            .where(RouteStation.station_id == station_id)
+            .distinct()
             .order_by(Route.id.asc())
         )
         result = await self._session.scalars(statement)

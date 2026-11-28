@@ -7,7 +7,7 @@ from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.route import Route, RouteSubroute
+from app.db.models.route import Route, RouteSubroute
 from app.schemas.route import RouteSortCondition, RouteSortField
 
 _COLUMNS: dict[RouteSortField, Any] = {
@@ -81,7 +81,7 @@ class RouteRepository:
         result = await self._session.scalars(statement)
         return list(result.all())
 
-    async def fetch_detailed(self, *, route_id: int | None = None) -> list[Route]:
+    async def fetch_detailed(self, *, route_id: str | None = None) -> list[Route]:
         """Вернуть маршруты с подмаршрутами, точками и остановками."""
 
         statement = (

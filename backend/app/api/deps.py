@@ -62,16 +62,16 @@ def get_vehicle_forecast_service(session: SessionDep) -> VehicleForecastService:
     return VehicleForecastService(VehicleForecastRepository(session))
 
 
-def get_station_forecast_service(session: SessionDep) -> StationForecastService:
+def get_station_forecast_service() -> StationForecastService:
     """Создать сервис прогнозов по остановке."""
 
-    return StationForecastService(StationForecastRepository(session))
+    return StationForecastService(StationForecastRepository())
 
 
-def get_station_schedule_service(session: SessionDep) -> StationScheduleService:
+def get_station_schedule_service() -> StationScheduleService:
     """Создать сервис расписаний остановок."""
 
-    return StationScheduleService(StationScheduleRepository(session))
+    return StationScheduleService(StationScheduleRepository())
 
 
 def get_route_service(session: SessionDep) -> RouteService:

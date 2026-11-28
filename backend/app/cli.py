@@ -12,9 +12,9 @@ from typing import Any
 
 from sqlalchemy import func, select
 
+from app.db.models.address_point import AddressPoint
+from app.db.models.system_window import SystemWindow
 from app.db.session import async_session_factory, engine
-from app.models.address_point import AddressPoint
-from app.models.system_window import SystemWindow
 
 DEMO_WINDOWS: tuple[dict[str, Any], ...] = (
     {"name": "Главная", "icon": "home", "url": "/"},

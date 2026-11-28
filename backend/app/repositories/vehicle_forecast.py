@@ -3,7 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.vehicle_forecast import VehicleForecast
+from app.db.models.vehicle_forecast import VehicleForecast
 
 
 class VehicleForecastRepository:

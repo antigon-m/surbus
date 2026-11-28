@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from app.models.web_claim import WebClaimVote
+from app.db.models.web_claim import WebClaimVote
 from app.repositories.web_claim import WebClaimVoteRepository
 from app.schemas.web_claim import WebClaimVoteData, WebClaimVoteResult
 

@@ -430,7 +430,7 @@ async def list_routes(
 )
 async def get_route_by_id_rest(
     service: RouteServiceDep,
-    route_id: Annotated[int, Path(description="Идентификатор маршрута.")],
+    route_id: Annotated[str, Path(description="Идентификатор маршрута.")],
 ) -> RouteByIdEntity:
     """Вернуть маршрут без авторизации по протоколу."""
 

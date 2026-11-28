@@ -1,12 +1,16 @@
-"""ORM-модели маршрутов транспортного портала."""
+from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import JSON, BigInteger, Float, ForeignKey, Index, Integer, String
+from sqlalchemy import JSON, Float, ForeignKey, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
-from app.models.mixins import TimestampMixin
+from app.db.models.mixins import TimestampMixin
+
+if TYPE_CHECKING:
+    from app.db.models.station import Station
+    from app.db.models.trip_variant import TripVariant
 
 
 class Route(Base, TimestampMixin):
@@ -14,6 +18,9 @@ class Route(Base, TimestampMixin):
 
     Запись возвращается командами ``getRoutes.php``, ``getStationRoutes.php`` и
     ``getRouteById.php``.
+
+    Остановки маршрута доступны только через подмаршруты:
+    ``Route <- RouteSubroute <- RouteStation -> Station``.
     """
 
     __tablename__ = "routes"
@@ -22,11 +29,9 @@ class Route(Base, TimestampMixin):
         Index("ix_routes_short_name", "short_name"),
     )
 
-    id: Mapped[int] = mapped_column(
-        BigInteger().with_variant(Integer(), "sqlite"),
-        primary_key=True,
-        autoincrement=True,
-    )
+    id: Mapped[str] = mapped_column(String(6), primary_key=True)
+    start_station_id: Mapped[int] = mapped_column(ForeignKey("stations.id"), nullable=False)
+    duration_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     number: Mapped[str] = mapped_column(String(64), nullable=False)
     route_type_id: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -43,7 +48,12 @@ class Route(Base, TimestampMixin):
     price: Mapped[float] = mapped_column(Float, nullable=False)
     tags: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
 
-    subroutes: Mapped[list["RouteSubroute"]] = relationship(
+    start_station: Mapped[Station] = relationship(
+        back_populates="start_routes",
+        foreign_keys=[start_station_id],
+    )
+    trips: Mapped[list[TripVariant]] = relationship(back_populates="route")
+    subroutes: Mapped[list[RouteSubroute]] = relationship(
         back_populates="route",
         cascade="all, delete-orphan",
         order_by="RouteSubroute.id",
@@ -59,24 +69,26 @@ class RouteSubroute(Base, TimestampMixin):
     __tablename__ = "route_subroutes"
     __table_args__ = (Index("ix_route_subroutes_route_id", "route_id"),)
 
-    id: Mapped[int] = mapped_column(
-        BigInteger().with_variant(Integer(), "sqlite"),
-        primary_key=True,
-        autoincrement=True,
-    )
-    route_id: Mapped[int] = mapped_column(
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    route_id: Mapped[str] = mapped_column(
         ForeignKey("routes.id", ondelete="CASCADE"),
         nullable=False,
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
 
     route: Mapped[Route] = relationship(back_populates="subroutes")
-    points: Mapped[list["RoutePoint"]] = relationship(
+    points: Mapped[list[RoutePoint]] = relationship(
         back_populates="subroute",
         cascade="all, delete-orphan",
         order_by="RoutePoint.id",
     )
-    stations: Mapped[list["RouteStation"]] = relationship(
+    stations: Mapped[list[Station]] = relationship(
+        secondary="route_stations",
+        back_populates="subroutes",
+        order_by="RouteStation.id",
+        viewonly=True,
+    )
+    route_stations: Mapped[list[RouteStation]] = relationship(
         back_populates="subroute",
         cascade="all, delete-orphan",
         order_by="RouteStation.id",
@@ -92,11 +104,7 @@ class RoutePoint(Base, TimestampMixin):
     __tablename__ = "route_points"
     __table_args__ = (Index("ix_route_points_subroute_id", "subroute_id"),)
 
-    id: Mapped[int] = mapped_column(
-        BigInteger().with_variant(Integer(), "sqlite"),
-        primary_key=True,
-        autoincrement=True,
-    )
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     subroute_id: Mapped[int] = mapped_column(
         ForeignKey("route_subroutes.id", ondelete="CASCADE"),
         nullable=False,
@@ -108,48 +116,31 @@ class RoutePoint(Base, TimestampMixin):
 
 
 class RouteStation(Base, TimestampMixin):
-    """Остановка подмаршрута."""
+    """Остановка в составе подмаршрута.
+
+    Ассоциация ``RouteSubroute`` — ``Station`` с порядком следования и
+    направлением движения ``direction``.
+    """
 
     __tablename__ = "route_stations"
-    __table_args__ = (Index("ix_route_stations_subroute_id", "subroute_id"),)
-
-    id: Mapped[int] = mapped_column(
-        BigInteger().with_variant(Integer(), "sqlite"),
-        primary_key=True,
-        autoincrement=True,
+    __table_args__ = (
+        Index("ix_route_stations_subroute_id", "subroute_id"),
+        Index("ix_route_stations_station_id", "station_id"),
     )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     subroute_id: Mapped[int] = mapped_column(
         ForeignKey("route_subroutes.id", ondelete="CASCADE"),
         nullable=False,
     )
-    name: Mapped[str] = mapped_column(String(255), nullable=False)
-    description: Mapped[str] = mapped_column(String(255), nullable=False)
-    lat: Mapped[float] = mapped_column(Float, nullable=False)
-    lng: Mapped[float] = mapped_column(Float, nullable=False)
-    direction: Mapped[int] = mapped_column(Integer, nullable=False)
-
-    subroute: Mapped[RouteSubroute] = relationship(back_populates="stations")
-
-
-class StationRoute(Base, TimestampMixin):
-    """Связь остановки и проходящего через неё маршрута."""
-
-    __tablename__ = "station_routes"
-    __table_args__ = (
-        Index("ix_station_routes_station_id", "station_id"),
-        Index("ix_station_routes_route_id", "route_id"),
-    )
-
-    id: Mapped[int] = mapped_column(
-        BigInteger().with_variant(Integer(), "sqlite"),
-        primary_key=True,
-        autoincrement=True,
-    )
-    station_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    route_id: Mapped[int] = mapped_column(
-        ForeignKey("routes.id", ondelete="CASCADE"),
+    station_id: Mapped[int] = mapped_column(
+        ForeignKey("stations.id", ondelete="CASCADE"),
         nullable=False,
     )
+    direction: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    subroute: Mapped[RouteSubroute] = relationship(back_populates="route_stations")
+    station: Mapped[Station] = relationship(back_populates="route_stations")
 
     def __repr__(self) -> str:
-        return f"StationRoute(station_id={self.station_id!r}, route_id={self.route_id!r})"
+        return f"RouteStation(subroute_id={self.subroute_id!r}, station_id={self.station_id!r})"
