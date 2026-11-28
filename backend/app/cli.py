@@ -1,8 +1,9 @@
 """Интерфейс командной строки.
 
-Запустите ``python -m app.cli seed-demo``, чтобы добавить демонстрационные
-системные окна, адресные точки и пользователя. Команда идемпотентна: таблицы
-заполняются только когда пусты.
+``python -m app.cli seed-demo`` добавляет демонстрационные системные окна,
+адресные точки и пользователя (таблицы заполняются только когда пусты).
+``python -m app.cli sync-portal`` загружает реальные данные с транспортного
+портала: справочники, маршруты, новости и анимацию движения транспорта.
 """
 
 import argparse
@@ -10,12 +11,25 @@ import asyncio
 from collections.abc import Sequence
 from typing import Any
 
+import httpx
 from sqlalchemy import func, select
 
+from app.core.config import settings
 from app.db.session import async_session_factory, engine
 from app.models.address_point import AddressPoint
 from app.models.auth import WebUser
 from app.models.system_window import SystemWindow
+from app.services.portal import PortalClient, PortalError
+from app.services.portal_sync import (
+    SyncStats,
+    sync_animation,
+    sync_news,
+    sync_regions,
+    sync_routes,
+    sync_station_routes,
+    sync_stations,
+    sync_tags,
+)
 from app.utils.security import hash_password
 
 DEMO_WINDOWS: tuple[dict[str, Any], ...] = (
@@ -83,6 +97,76 @@ async def _seed_demo_data() -> None:
     print("Демонстрационные данные добавлены.")
 
 
+def _parse_ids(value: str | None) -> list[int] | None:
+    """Разобрать строку ``1,2,3`` в список идентификаторов."""
+
+    if not value:
+        return None
+    return [int(token) for token in value.split(",") if token.strip()]
+
+
+async def _sync_portal(args: argparse.Namespace) -> None:
+    overrides: dict[str, Any] = {}
+    for field in ("base_url", "ct", "reg", "token"):
+        value = getattr(args, field)
+        if value is not None:
+            overrides["t" if field == "token" else field] = value
+    portal = settings.PORTAL.model_copy(update=overrides)
+
+    route_ids = _parse_ids(args.rids)
+    stats = SyncStats()
+
+    async with (
+        PortalClient(
+            url=portal.base_url,
+            token=portal.t,
+            ct=portal.ct,
+            reg=portal.reg,
+            timeout_s=portal.timeout_s,
+        ) as client,
+        async_session_factory() as session,
+    ):
+        if args.what in ("reference", "all"):
+            stats.regions = await sync_regions(session, client)
+            stats.stations = await sync_stations(session, client)
+            if args.tag_entity_type:
+                stats.tags = await sync_tags(session, client, args.tag_entity_type)
+
+            routes = await sync_routes(session, client, route_ids=route_ids)
+            stats.routes = routes.routes
+            stats.subroutes = routes.subroutes
+            stats.route_points = routes.route_points
+            stats.route_stations = routes.route_stations
+
+            if not args.skip_station_routes:
+                links = await sync_station_routes(
+                    session,
+                    client,
+                    limit=args.station_limit,
+                )
+                stats.station_routes = links.station_routes
+
+        if args.what in ("news", "all"):
+            stats.news = await sync_news(session, client)
+
+        if args.what in ("animation", "all"):
+            animation = await sync_animation(
+                session,
+                client,
+                route_ids=route_ids,
+                batch_size=args.batch_size or portal.animation_batch,
+                prune=not args.no_prune,
+            )
+            stats.animations = animation.animations
+            stats.animations_removed = animation.animations_removed
+
+    await engine.dispose()
+
+    print("Синхронизация с порталом завершена.")
+    for line in stats.lines():
+        print(f"  {line}")
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     """Точка входа консольного скрипта ``surbus``."""
 
@@ -95,10 +179,60 @@ def main(argv: Sequence[str] | None = None) -> None:
         "seed-demo",
         help="Заполнить пустые таблицы демонстрационными данными.",
     )
+
+    sync = subparsers.add_parser(
+        "sync-portal",
+        help="Загрузить данные с транспортного портала в локальную БД.",
+    )
+    sync.add_argument(
+        "--what",
+        choices=("all", "reference", "news", "animation"),
+        default="all",
+        help="Что синхронизировать (по умолчанию всё).",
+    )
+    sync.add_argument("--base-url", help="URL apiRequest.php портала.")
+    sync.add_argument("--ct", type=int, help="Номер контроллера портала.")
+    sync.add_argument("--reg", type=int, help="Идентификатор региона.")
+    sync.add_argument("--token", help="Токен портала (по умолчанию публичный).")
+    sync.add_argument(
+        "--tag-entity-type",
+        type=int,
+        action="append",
+        help="Тип сущности для getTags.php (можно указать несколько раз).",
+    )
+    sync.add_argument(
+        "--rids",
+        help="Идентификаторы маршрутов через запятую (для маршрутов и анимации).",
+    )
+    sync.add_argument(
+        "--batch-size",
+        type=int,
+        help="Сколько маршрутов передавать за один запрос анимации.",
+    )
+    sync.add_argument(
+        "--skip-station-routes",
+        action="store_true",
+        help="Не запрашивать связи остановка→маршрут (экономит запросы).",
+    )
+    sync.add_argument(
+        "--station-limit",
+        type=int,
+        help="Ограничить число остановок для связей (для отладки).",
+    )
+    sync.add_argument(
+        "--no-prune",
+        action="store_true",
+        help="Не удалять из БД транспорт, отсутствующий в выдаче портала.",
+    )
     args = parser.parse_args(argv)
 
     if args.command == "seed-demo":
         asyncio.run(_seed_demo_data())
+    elif args.command == "sync-portal":
+        try:
+            asyncio.run(_sync_portal(args))
+        except (PortalError, httpx.HTTPError) as exc:
+            parser.exit(status=2, message=f"Ошибка синхронизации: {exc}\n")
 
 
 if __name__ == "__main__":

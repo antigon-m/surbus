@@ -127,9 +127,9 @@ class RouteEntity(BaseModel):
         serialization_alias="toStation",
         description="Конечная остановка.",
     )
-    tags: dict[str, Any] = Field(
+    tags: list[Any] | dict[str, Any] = Field(
         default_factory=dict,
-        description="Список тэгов.",
+        description="Список тэгов. Портал отдаёт массив, исторический формат — объект.",
     )
     company_name: str = Field(
         serialization_alias="companyName",

@@ -70,6 +70,31 @@ class ControllerSettings(BaseModel):
     t: str = "11111111-50b3-4fec-b922-8a50a1d38366"
 
 
+class PortalSettings(BaseModel):
+    """Параметры источника данных — транспортного портала.
+
+    Портал (``bus.admsurgut.ru``) принимает те же команды Api10, что и это
+    приложение, по адресу ``/php/apiRequest.php?<команда>``. Значения по
+    умолчанию повторяют ``localConfig.js`` портала: токен там публичный,
+    поэтому чтение справочников доступно без авторизации. Настройки читаются
+    из переменных ``SURBUS_PORTAL__*``.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    base_url: str = "https://bus.admsurgut.ru/php/apiRequest.php"
+    ct: int = 26
+    reg: int = 86002
+    t: str = "11111111-50b3-4fec-b922-8a50a1d38366"
+    timeout_s: float = Field(default=30.0, gt=0, le=300)
+    animation_batch: int = Field(
+        default=100,
+        ge=1,
+        le=500,
+        description="Сколько id маршрутов передавать за один запрос анимации.",
+    )
+
+
 class Settings(BaseSettings):
     """Настройки процесса, загружаемые из окружения и файла ``.env``."""
 
@@ -130,6 +155,8 @@ class Settings(BaseSettings):
             id=26,
         )
     )
+    # Источник данных для ``python -m app.cli sync-portal``.
+    PORTAL: PortalSettings = Field(default_factory=PortalSettings)
 
 
 settings = Settings()

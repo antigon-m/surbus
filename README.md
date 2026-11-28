@@ -41,7 +41,7 @@ backend/
 │   ├── schemas/              # Pydantic-схемы запросов/ответов
 │   ├── services/             # бизнес-логика и авторизация
 │   ├── utils/                # хеширование паролей, токены сессий
-│   ├── cli.py                # консольные команды
+│   ├── cli.py                # консольные команды (seed-demo, sync-portal)
 │   └── main.py               # точка входа приложения
 └── tests/                    # pytest
 ```
@@ -61,6 +61,7 @@ cp .env.example .env
 
 python -m alembic upgrade head      # создать схему БД
 python -m app.cli seed-demo        # необязательно: демо-окна, адреса и пользователь
+python -m app.cli sync-portal --what all  # реальные данные портала (см. ниже)
 uvicorn app.main:app --reload
 ```
 
@@ -88,6 +89,12 @@ uvicorn app.main:app --reload
 | `SURBUS_TRANSPORT_PORTAL_CONTROLLER__ID` | `26` | Номер контроллера (`ct`) |
 | `SURBUS_TRANSPORT_PORTAL_CONTROLLER__REG` | `86002` | Регион (`reg`) |
 | `SURBUS_TRANSPORT_PORTAL_CONTROLLER__T` | `11111111-…-8a50a1d38366` | Токен (`t`) |
+| `SURBUS_PORTAL__BASE_URL` | `https://bus.admsurgut.ru/php/apiRequest.php` | Адрес команд портала для `sync-portal` |
+| `SURBUS_PORTAL__CT` | `26` | Номер контроллера источника (`ct`) |
+| `SURBUS_PORTAL__REG` | `86002` | Регион источника (`reg`) |
+| `SURBUS_PORTAL__T` | `11111111-…-8a50a1d38366` | Публичный токен портала |
+| `SURBUS_PORTAL__TIMEOUT_S` | `30` | Таймаут HTTP-запроса, секунды |
+| `SURBUS_PORTAL__ANIMATION_BATCH` | `100` | Сколько `rids` отправлять в одном запросе анимации |
 
 Элемент конфигурации сервера:
 
@@ -118,6 +125,50 @@ export SURBUS_DATABASE_URL=postgresql+psycopg://surbus:surbus@localhost:5432/sur
 python -m alembic upgrade head
 uvicorn app.main:app --reload
 ```
+
+## Наполнение данными из портала
+
+Локальная БД по умолчанию пуста, а все команды читают только её — без
+импорта `POST /getRoutes.php` и родственные эндпоинты вернут пустые списки.
+Утилита `sync-portal` забирает реальные данные
+[портала Сургута](https://bus.admsurgut.ru) теми же командами Api10 и
+идемпотентно пишет их в БД: повторный запуск обновляет записи по
+идентификатору, а не дублирует их.
+
+```bash
+python -m app.cli sync-portal --what reference   # регионы, остановки, маршруты, связи
+python -m app.cli sync-portal --what news        # новости и тэги
+python -m app.cli sync-portal --what animation   # текущая анимация движения ТС
+python -m app.cli sync-portal --what all         # всё перечисленное
+```
+
+| Флаг | Назначение |
+| --- | --- |
+| `--what {all,reference,news,animation}` | Что синхронизировать (по умолчанию `all`) |
+| `--skip-station-routes` | Не запрашивать связи остановка→маршрут (≈457 запросов) |
+| `--station-limit N` | Ограничить число остановок для связей |
+| `--rids 32,480` | Ограничить маршруты для reference/animation |
+| `--batch-size N` | Сколько `rids` уходит в одном запросе анимации |
+| `--no-prune` | Не удалять анимации, которых нет в ответе |
+| `--tag-entity-type ID` | Тип сущности для `getTags.php` (можно повторять) |
+| `--base-url`, `--ct`, `--reg`, `--token` | Переопределить параметры источника |
+
+**Что импортируется:** регионы, остановки, маршруты с подмаршрутами,
+точками и остановками, связи остановка→маршрут, новости с тэгами и
+анимация движения транспорта.
+
+**Что не импортируется:** прогнозы, расписания, опросы и информация о ТС.
+Они меняются ежеминутно и в этой архитектуре должны отдаваться по запросу;
+их таблицы остаются пустыми, пока их не наполнит отдельный сервис.
+`system_windows` и `address_points` — локальные данные, на портале их нет
+(для демонстрации есть `seed-demo`).
+
+Токен портала публичный: он берётся из `localConfig.js` сайта и совпадает с
+дефолтом `ControllerSettings`, поэтому авторизация не требуется. Источник
+настраивается переменными `SURBUS_PORTAL__*` (см. таблицу выше). Анимацию
+удобно обновлять по cron раз в минуту: полная синхронизация связей
+остановка→маршрут делает сотни запросов и нужна только при изменении
+маршрутной сети.
 
 ## API
 

@@ -41,7 +41,7 @@ class Route(Base, TimestampMixin):
     note: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     company_name: Mapped[str] = mapped_column(String(255), nullable=False)
     price: Mapped[float] = mapped_column(Float, nullable=False)
-    tags: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    tags: Mapped[list[Any] | dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
 
     subroutes: Mapped[list["RouteSubroute"]] = relationship(
         back_populates="route",
