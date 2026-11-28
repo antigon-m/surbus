@@ -38,7 +38,7 @@ class Route(Base):
 
     start_station: Mapped[Station] = relationship()
     routes: Mapped[list[RouteElement]] = relationship(back_populates="route")
-    trips: Mapped[list[Trip]] = relationship(back_populates="route")
+    trips: Mapped[list[TripVariant]] = relationship(back_populates="route")
 
 
 class RouteElement(Base):
@@ -51,23 +51,46 @@ class RouteElement(Base):
     station: Mapped[Station] = relationship(back_populates="route_elements")
 
 
+class DayType(Base):
+    __tablename__ = "day_types"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
+
+    variants: Mapped[list[TripVariant]] = relationship(back_populates="day_type")
+
+
 class Trip(Base):
     __tablename__ = "trips"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    variants: Mapped[list[TripVariant]] = relationship(back_populates="trip")
+
+
+class TripVariant(Base):
+    __tablename__ = "trip_variants"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
     route_id: Mapped[str] = mapped_column(ForeignKey("routes.id"), nullable=False)
     start_time: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    trip_id: Mapped[int] = mapped_column(ForeignKey("trips.id"), nullable=False)
+    day_type_id: Mapped[int] = mapped_column(ForeignKey("day_types.id"), nullable=False)
 
     route: Mapped[Route] = relationship(back_populates="trips")
-    reference_schedule_entries: Mapped[list[ReferenceSchedule]] = relationship(back_populates="trip")
+    day_type: Mapped[DayType] = relationship(back_populates="variants")
+    reference_schedule_entries: Mapped[list[ReferenceSchedule]] = relationship(
+        back_populates="trip"
+    )
+    trip: Mapped[Trip] = relationship(back_populates="variants")
 
 
 class ReferenceSchedule(Base):
     __tablename__ = "reference_schedules"
 
-    trip_id: Mapped[int] = mapped_column(ForeignKey("trips.id"), primary_key=True)
+    trip_id: Mapped[int] = mapped_column(ForeignKey("trip_variants.id"), primary_key=True)
     station_id: Mapped[int] = mapped_column(ForeignKey("stations.id"), primary_key=True)
     time: Mapped[datetime] = mapped_column(DateTime, primary_key=True)
 
-    trip: Mapped[Trip] = relationship(back_populates="reference_schedule_entries")
+    trip: Mapped[TripVariant] = relationship(back_populates="reference_schedule_entries")
     station: Mapped[Station] = relationship(back_populates="reference_schedule_entries")
