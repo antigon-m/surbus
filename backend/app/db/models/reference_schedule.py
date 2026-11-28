@@ -1,18 +1,31 @@
 """ORM-модели эталонных расписаний.
 
-Модели описывают плановые расписания транспортного портала как единый
-агрегат: рейс (``Trip``) содержит варианты (``TripVariant``), каждый вариант
-привязан к маршруту и типу дня (``DayType``), а времена прохождения остановок
-хранятся в ``ReferenceSchedule``.
+Актуальная схема эталонного расписания:
 
-Модели собраны в одном модуле намеренно: они ссылаются друг на друга через
-двусторонние связи, и разделение по файлам создавало бы циклы импортов.
+* ``Season`` — сезон действия расписания (лето/зима и т. п.);
+* ``ScheduleVariant`` — вариант рейса: маршрут, время отправления, сезон и
+  набор флагов дней, к которым применяется расписание;
+* ``ReferenceSchedule`` — времена прохождения остановок вариантом рейса.
+
+``Trip`` и ``TripVariant`` сохранены в схеме для обратной совместимости, но
+больше не используются: ``ReferenceSchedule`` ссылается на
+``ScheduleVariant``.
 """
 
 import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Time,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -23,11 +36,35 @@ if TYPE_CHECKING:
     from app.db.models.station import Station
 
 
+class Season(Base, TimestampMixin):
+    """Сезон действия эталонного расписания."""
+
+    __tablename__ = "seasons"
+
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer(), "sqlite"),
+        primary_key=True,
+        autoincrement=True,
+    )
+    name: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
+    start_date: Mapped[datetime.date] = mapped_column(Date, nullable=False)
+    end_date: Mapped[datetime.date] = mapped_column(Date, nullable=False)
+
+    variants: Mapped[list["ScheduleVariant"]] = relationship(
+        back_populates="season",
+        cascade="all, delete-orphan",
+        order_by="ScheduleVariant.id",
+    )
+
+    def __repr__(self) -> str:
+        return f"Season(id={self.id!r}, name={self.name!r})"
+
+
 class DayType(Base, TimestampMixin):
     """Тип дня, к которому относится вариант рейса.
 
-    Различает будни, выходные и другие календарные режимы расписания.
-    Идентификатор приходит из справочника транспортного портала.
+    Оставлен для обратной совместимости со старыми таблицами ``trip_variants``.
+    Новые расписания используют флаги ``ScheduleVariant``.
     """
 
     __tablename__ = "day_types"
@@ -51,7 +88,7 @@ class DayType(Base, TimestampMixin):
 class Trip(Base, TimestampMixin):
     """Рейс: отправление, для которого задано одно или несколько расписаний.
 
-    Варианты рейса различаются маршрутом, типом дня и временем отправления.
+    Оставлен для обратной совместимости со старыми таблицами ``trip_variants``.
     """
 
     __tablename__ = "trips"
@@ -73,10 +110,10 @@ class Trip(Base, TimestampMixin):
 
 
 class TripVariant(Base, TimestampMixin):
-    """Вариант рейса: маршрут, тип дня и время отправления.
+    """Устаревший вариант рейса: маршрут, тип дня и время отправления.
 
-    К варианту привязываются записи эталонного расписания — времена
-    прохождения остановок маршрута.
+    Не используется новым кодом. Модель сохранена, чтобы не ломать уже
+    существующую БД и её данные.
     """
 
     __tablename__ = "trip_variants"
@@ -108,14 +145,69 @@ class TripVariant(Base, TimestampMixin):
     route: Mapped["Route"] = relationship()
     trip: Mapped["Trip"] = relationship(back_populates="variants")
     day_type: Mapped["DayType"] = relationship(back_populates="variants")
+
+    def __repr__(self) -> str:
+        return f"TripVariant(id={self.id!r}, route_id={self.route_id!r})"
+
+
+class ScheduleVariant(Base, TimestampMixin):
+    """Вариант рейса для сезона и набора дней недели.
+
+    Один и тот же маршрут может иметь несколько вариантов: например, летний
+    будничный, летний субботний и зимний будничный. Признаки дней задаются
+    независимыми флагами, потому что один вариант может действовать сразу в
+    несколько типов дней.
+    """
+
+    __tablename__ = "schedule_variants"
+    __table_args__ = (
+        Index("ix_schedule_variants_route_id", "route_id"),
+        Index("ix_schedule_variants_season_id", "season_id"),
+    )
+
+    id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer(), "sqlite"),
+        primary_key=True,
+        autoincrement=True,
+    )
+    route_id: Mapped[int] = mapped_column(
+        ForeignKey("routes.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    start_time: Mapped[datetime.time] = mapped_column(Time, nullable=False)
+    season_id: Mapped[int] = mapped_column(
+        ForeignKey("seasons.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    is_for_labor_days: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False,
+    )
+    is_for_saturdays: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False,
+    )
+    is_for_sundays_holydays: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False,
+    )
+
+    route: Mapped["Route"] = relationship(back_populates="schedule_variants")
+    season: Mapped["Season"] = relationship(back_populates="variants")
     reference_schedule_entries: Mapped[list["ReferenceSchedule"]] = relationship(
-        back_populates="trip_variant",
+        back_populates="schedule_variant",
         cascade="all, delete-orphan",
         order_by="ReferenceSchedule.time",
     )
 
     def __repr__(self) -> str:
-        return f"TripVariant(id={self.id!r}, route_id={self.route_id!r})"
+        return (
+            f"ScheduleVariant(id={self.id!r}, route_id={self.route_id!r}, "
+            f"start_time={self.start_time!r})"
+        )
 
 
 class ReferenceSchedule(Base, TimestampMixin):
@@ -129,16 +221,16 @@ class ReferenceSchedule(Base, TimestampMixin):
     __table_args__ = (Index("ix_reference_schedules_station_id", "station_id"),)
 
     trip_id: Mapped[int] = mapped_column(
-        ForeignKey("trip_variants.id", ondelete="CASCADE"),
+        ForeignKey("schedule_variants.id", ondelete="CASCADE"),
         primary_key=True,
     )
     station_id: Mapped[int] = mapped_column(
         ForeignKey("stations.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    time: Mapped[datetime.datetime] = mapped_column(DateTime, primary_key=True)
+    time: Mapped[datetime.time] = mapped_column(Time, primary_key=True)
 
-    trip_variant: Mapped["TripVariant"] = relationship(
+    schedule_variant: Mapped["ScheduleVariant"] = relationship(
         back_populates="reference_schedule_entries",
     )
     station: Mapped["Station"] = relationship()

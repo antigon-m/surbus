@@ -11,6 +11,8 @@ from app.db.models.poll import Poll, PollAnswer, PollOption, PollQuestion
 from app.db.models.reference_schedule import (
     DayType,
     ReferenceSchedule,
+    ScheduleVariant,
+    Season,
     Trip,
     TripVariant,
 )
@@ -50,6 +52,8 @@ __all__ = [
     "RoutePoint",
     "RouteStation",
     "RouteSubroute",
+    "ScheduleVariant",
+    "Season",
     "Station",
     "StationForecast",
     "StationRoute",

@@ -87,3 +87,54 @@ python -m scripts.tunneled --bind-device wlan0 --bind-address 10.42.0.190 \
 
 или используйте цели Makefile `collect-once-tunneled`, `collect-tunneled`,
 `run-tunneled` с переменными `BIND_DEVICE`/`BIND_ADDRESS`.
+
+## Импорт эталонных расписаний
+
+Эталонное расписание хранится в `schedule_variants` (маршрут, время
+отправления, сезон и флаги дней) и `reference_schedules` (остановка, время).
+`seasons` задаёт период действия. `Trip` и `TripVariant` оставлены в схеме для
+обратной совместимости, но новый импорт их не использует.
+
+Импорт выполняется через `POST /api/v1/reference-schedules/import`
+(`multipart/form-data`). Параметры формы: `season`, `season_start`,
+`season_end`, `days` (`labor,saturday,sunday`), `route`, `dry_run`, `strict`,
+`station_map` (JSON-карта «название в файле → station_id») и `files` — один
+или несколько `.xlsx`.
+
+Парсер не привязан к координатам: он ищет таблицы по парам «время —
+остановка», поэтому мусор сверху, сдвиг таблицы, несколько таблиц на листе и
+объединённые ячейки не мешают. Время в xlsx читается и как `time`, и как
+текст (`05:50`, `5:50`, `05:50:00`, `6:42*`). Время `25:10` — ошибка.
+
+Импорт ничего не удаляет и не ведёт таблицу файлов: он находит или создаёт
+`ScheduleVariant` по маршруту, времени, сезону и флагам, затем добавляет
+недостающие строки `ReferenceSchedule`. Существующие строки пропускаются,
+поэтому повторная загрузка и ручные правки не затираются.
+
+Начало эксплуатационного дня — 03:00: времена 00:00–02:59 при сортировке
+считаются поздним вечером предыдущего дня.
+
+## REST API эталонных расписаний
+
+Редактирование доступно под `/api/v1/reference-schedules`. Учётные данные
+контроллера не требуются.
+
+| Метод | Путь | Назначение |
+| --- | --- | --- |
+| GET | `/seasons` | список сезонов |
+| POST | `/seasons` | создать сезон |
+| GET/PATCH/DELETE | `/seasons/{season_id}` | сезон |
+| GET | `/variants` | варианты с фильтрами `routeId`, `seasonId`, `labor`, `saturday`, `sundayHoliday` |
+| POST | `/variants` | создать вариант |
+| GET/PATCH/DELETE | `/variants/{variant_id}` | вариант (GET — с остановками) |
+| GET/PUT | `/variants/{variant_id}/stops` | получить/полностью заменить остановки |
+| POST | `/variants/{variant_id}/stops` | добавить остановку |
+| DELETE | `/variants/{variant_id}/stops/{station_id}?time=HH:MM` | удалить остановку |
+| POST | `/import` | загрузить xlsx (`multipart/form-data`) |
+
+Времена в JSON — `HH:MM` или `HH:MM:SS`; `25:10` отклоняется. Порядок остановок
+считается по эксплуатационному дню с началом в 03:00. `PUT /stops` принимает
+полный набор и сам сортирует его; дубликаты и убывающие времена отклоняются.
+
+Импорт принимает поля формы `season`, `season_start`, `season_end`, `days`,
+`route`, `dry_run`, `strict`, `station_map` (JSON) и файлы `files`.

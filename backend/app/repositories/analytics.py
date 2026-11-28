@@ -13,7 +13,7 @@ from typing import NamedTuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models.reference_schedule import DayType, ReferenceSchedule, TripVariant
+from app.db.models.reference_schedule import ReferenceSchedule, ScheduleVariant
 from app.db.models.route import Route, RouteStation
 from app.db.models.station import Station
 from app.db.models.vehicle_position import VehiclePosition
@@ -173,31 +173,45 @@ class AnalyticsRepository:
     async def fetch_schedules(self, route_ids: Sequence[int]) -> list[ScheduleRow]:
         """Вернуть плановые времена эталонных расписаний указанных маршрутов.
 
-        Время расписания хранится как ``datetime``: сервису нужны только часы
-        и минуты, поэтому они сводятся к минутам от начала суток.
+        Один вариант может действовать в несколько типов дней, поэтому строка
+        расписания разворачивается в ``weekdays`` и/или ``weekends``.
         """
 
         if not route_ids:
             return []
         statement = (
             select(
-                TripVariant.route_id,
+                ScheduleVariant.route_id,
                 ReferenceSchedule.station_id,
-                DayType.name,
+                ScheduleVariant.is_for_labor_days,
+                ScheduleVariant.is_for_saturdays,
+                ScheduleVariant.is_for_sundays_holydays,
                 ReferenceSchedule.time,
             )
             .select_from(ReferenceSchedule)
-            .join(TripVariant, ReferenceSchedule.trip_id == TripVariant.id)
-            .join(DayType, TripVariant.day_type_id == DayType.id)
-            .where(TripVariant.route_id.in_(route_ids))
+            .join(ScheduleVariant, ReferenceSchedule.trip_id == ScheduleVariant.id)
+            .where(ScheduleVariant.route_id.in_(route_ids))
         )
         rows = await self._session.execute(statement)
-        return [
-            ScheduleRow(
-                route_id=int(route_id),
-                station_id=int(station_id),
-                day_type=str(day_type),
-                minutes=time.hour * 60 + time.minute,
-            )
-            for route_id, station_id, day_type, time in rows
-        ]
+        result: list[ScheduleRow] = []
+        for route_id, station_id, labor, saturday, sunday, time in rows:
+            minutes = time.hour * 60 + time.minute
+            if labor:
+                result.append(
+                    ScheduleRow(
+                        route_id=int(route_id),
+                        station_id=int(station_id),
+                        day_type="weekdays",
+                        minutes=minutes,
+                    )
+                )
+            if saturday or sunday:
+                result.append(
+                    ScheduleRow(
+                        route_id=int(route_id),
+                        station_id=int(station_id),
+                        day_type="weekends",
+                        minutes=minutes,
+                    )
+                )
+        return result
