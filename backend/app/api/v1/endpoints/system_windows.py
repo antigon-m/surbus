@@ -27,8 +27,8 @@ from app.schemas.system_window import (
     SystemWindowPage,
 )
 
-router = APIRouter(tags=["System windows"])
-rest_router = APIRouter(tags=["System windows"])
+router = APIRouter(tags=["Protocol: System windows"])
+rest_router = APIRouter(tags=["REST API: System windows"])
 
 
 @router.post(

@@ -17,8 +17,8 @@ from app.api.deps import AddressServiceDep, ControllerAuthorizerDep
 from app.schemas.address import Address, AddressByPositionRequest
 from app.schemas.common import CommandErrorResponse
 
-router = APIRouter(tags=["Address"])
-rest_router = APIRouter(tags=["Address"])
+router = APIRouter(tags=["Protocol: Address"])
+rest_router = APIRouter(tags=["REST API: Address"])
 
 
 @router.post(

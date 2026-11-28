@@ -6,19 +6,47 @@ from app.api.v1.router import api_router, command_router
 from app.core.config import settings
 
 OPENAPI_TAGS = [
+    # Протокольные команды: пути повторяют спецификацию контроллеров и
+    # доступны как без префикса, так и под ``/api/v1``.
     {
-        "name": "System windows",
-        "description": "Команды получения системных окон (пунктов меню).",
+        "name": "Protocol: System windows",
+        "description": "Команды протокола: получение системных окон (пунктов меню).",
     },
     {
-        "name": "Address",
-        "description": "Команды определения адреса по координатам.",
+        "name": "Protocol: Address",
+        "description": "Команды протокола: определение адреса по координатам.",
     },
     {
-        "name": "Transport portal",
+        "name": "Protocol: Transport portal",
         "description": (
-            "Команды контроллера транспортного портала: прогнозы прибытия и расписания остановок."
+            "Команды протокола контроллера транспортного портала: прогнозы "
+            "прибытия, расписания остановок и маршруты."
         ),
+    },
+    {
+        "name": "Protocol: Web claims",
+        "description": "Команды протокола: оценка обращений пользователей.",
+    },
+    # Собственные REST-ресурсы: опубликованы только под ``/api/v1`` и не
+    # требуют передачи учётных данных контроллера.
+    {
+        "name": "REST API: System windows",
+        "description": "REST-ресурс: список системных окон без учётных данных контроллера.",
+    },
+    {
+        "name": "REST API: Address",
+        "description": "REST-ресурс: адрес по координатам без учётных данных контроллера.",
+    },
+    {
+        "name": "REST API: Transport portal",
+        "description": (
+            "REST-ресурсы транспортного портала: прогнозы, расписания и "
+            "маршруты без учётных данных контроллера."
+        ),
+    },
+    {
+        "name": "REST API: Web claims",
+        "description": "REST-ресурсы: оценка обращений пользователей.",
     },
     {
         "name": "Health",

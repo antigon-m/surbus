@@ -4,31 +4,57 @@
 
 * ``POST /getVehicleForecasts.php`` — прогнозы по транспортному средству;
 * ``POST /getStationForecasts.php`` — прогнозы по остановке;
-* ``POST /getStationSchedules.php`` — расписания для остановки.
+* ``POST /getStationSchedules.php`` — расписания для остановки;
+* ``POST /getRoutes.php`` — список маршрутов;
+* ``POST /getStationRoutes.php`` — маршруты остановки;
+* ``POST /getRouteById.php`` — подробное описание маршрута.
 
 Те же команды доступны под ``settings.API_V1_PREFIX``. REST-ресурсы
 (``GET /api/v1/vehicle-forecasts``, ``GET /api/v1/station-forecasts``,
-``GET /api/v1/station-schedules``) опубликованы только под версионированным
-префиксом и не требуют передачи учётных данных контроллера.
+``GET /api/v1/station-schedules``, ``GET /api/v1/routes``,
+``GET /api/v1/routes/{route_id}``, ``GET /api/v1/station-routes``)
+опубликованы только под версионированным префиксом и не требуют передачи
+учётных данных контроллера.
 """
 
 import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Path, Query, status
 
 from app.api.deps import (
+    RouteServiceDep,
     StationForecastServiceDep,
+    StationRouteServiceDep,
     StationScheduleServiceDep,
     TransportPortalAuthorizerDep,
     VehicleForecastServiceDep,
 )
 from app.core.enums import CommandResult
+from app.schemas.route import (
+    RouteByIdData,
+    RouteByIdEntity,
+    RouteByIdRequest,
+    RouteByIdResponse,
+    RouteEntity,
+    RoutesData,
+    RouteSortCondition,
+    RouteSortDirection,
+    RouteSortField,
+    RoutesRequest,
+    RoutesResponse,
+)
 from app.schemas.station_forecast import (
     StationForecastEntity,
     StationForecastsData,
     StationForecastsRequest,
     StationForecastsResponse,
+)
+from app.schemas.station_route import (
+    StationRouteEntity,
+    StationRoutesData,
+    StationRoutesRequest,
+    StationRoutesResponse,
 )
 from app.schemas.station_schedule import (
     StationScheduleEntity,
@@ -43,8 +69,8 @@ from app.schemas.vehicle_forecast import (
     VehicleForecastsResponse,
 )
 
-router = APIRouter(tags=["Transport portal"])
-rest_router = APIRouter(tags=["Transport portal"])
+router = APIRouter(tags=["Protocol: Transport portal"])
+rest_router = APIRouter(tags=["REST API: Transport portal"])
 
 
 @router.post(
@@ -179,7 +205,7 @@ async def list_vehicle_forecasts(
 ) -> list[VehicleForecastEntity]:
     """Вернуть прогнозы по транспортному средству без авторизации по протоколу."""
 
-    return await service.load(VehicleForecastsData(device_code=device_code))
+    return await service.load(VehicleForecastsData.model_validate({"deviceCode": device_code}))
 
 
 @rest_router.get(
@@ -230,3 +256,209 @@ async def list_station_schedules(
     """Вернуть расписание остановки без авторизации по протоколу."""
 
     return await service.load(StationSchedulesData(sid=sid, date=date, rid=rid))
+
+
+@router.post(
+    "/getRoutes.php",
+    response_model=RoutesResponse,
+    summary="Получить список маршрутов",
+    description=(
+        "Возвращает список маршрутов. Строка `q` ищется по названию, короткому "
+        "названию, начальной и конечной остановкам с условием `contains`. "
+        "Поддерживаются сортировка и постраничная выдача.\n\n"
+        "Перед выполнением команды проверяются учётные данные контроллера "
+        "транспортного портала: `t`, `ct` и `reg`. При ошибке авторизации "
+        'возвращается HTTP 200 с `r = "no auth"` или `r = "denied"`.'
+    ),
+    response_description="Конверт с результатом выполнения команды.",
+)
+async def get_routes(
+    request: RoutesRequest,
+    authorizer: TransportPortalAuthorizerDep,
+    service: RouteServiceDep,
+) -> RoutesResponse:
+    """Выполнить команду ``getRoutes.php``."""
+
+    failure = authorizer.authorize(
+        token=request.t,
+        controller_id=request.ct,
+        region_id=request.reg,
+    )
+    if failure is not None:
+        return RoutesResponse(
+            r=failure.reason,
+            reason=failure.code,
+            message=failure.message,
+        )
+
+    routes = await service.load(request.data)
+    return RoutesResponse(r=CommandResult.OK, data=routes)
+
+
+@router.post(
+    "/getStationRoutes.php",
+    response_model=StationRoutesResponse,
+    summary="Получить список маршрутов для остановки",
+    description=(
+        "Возвращает маршруты, проходящие через остановку `sid`.\n\n"
+        "Перед выполнением команды проверяются учётные данные контроллера "
+        "транспортного портала: `t`, `ct` и `reg`. При ошибке авторизации "
+        'возвращается HTTP 200 с `r = "no auth"` или `r = "denied"`.'
+    ),
+    response_description="Конверт с результатом выполнения команды.",
+)
+async def get_station_routes(
+    request: StationRoutesRequest,
+    authorizer: TransportPortalAuthorizerDep,
+    service: StationRouteServiceDep,
+) -> StationRoutesResponse:
+    """Выполнить команду ``getStationRoutes.php``."""
+
+    failure = authorizer.authorize(
+        token=request.t,
+        controller_id=request.ct,
+        region_id=request.reg,
+    )
+    if failure is not None:
+        return StationRoutesResponse(
+            r=failure.reason,
+            reason=failure.code,
+            message=failure.message,
+        )
+
+    routes = await service.load(request.data)
+    return StationRoutesResponse(r=CommandResult.OK, data=routes)
+
+
+@router.post(
+    "/getRouteById.php",
+    response_model=RouteByIdResponse,
+    summary="Получить маршрут",
+    description=(
+        "Возвращает подробное описание маршрута с подмаршрутами, точками и "
+        "остановками. Поле `id` необязательно: без него возвращаются все "
+        "маршруты.\n\n"
+        "Перед выполнением команды проверяются учётные данные контроллера "
+        "транспортного портала: `t`, `ct` и `reg`. При ошибке авторизации "
+        'возвращается HTTP 200 с `r = "no auth"` или `r = "denied"`.'
+    ),
+    response_description="Конверт с результатом выполнения команды.",
+)
+async def get_route_by_id(
+    request: RouteByIdRequest,
+    authorizer: TransportPortalAuthorizerDep,
+    service: RouteServiceDep,
+) -> RouteByIdResponse:
+    """Выполнить команду ``getRouteById.php``."""
+
+    failure = authorizer.authorize(
+        token=request.t,
+        controller_id=request.ct,
+        region_id=request.reg,
+    )
+    if failure is not None:
+        return RouteByIdResponse(
+            r=failure.reason,
+            reason=failure.code,
+            message=failure.message,
+        )
+
+    routes = await service.load_by_id(request.data)
+    return RouteByIdResponse(r=CommandResult.OK, data=routes)
+
+
+@rest_router.get(
+    "/routes",
+    response_model=list[RouteEntity],
+    summary="Получить список маршрутов (REST)",
+    description=(
+        "REST-вариант команды `getRoutes.php`. Возвращает список маршрутов с "
+        "поиском по строке `q` и сортировкой.\n\n"
+        "Учётные данные контроллера (`t`, `ct`, `reg`) клиентом не "
+        "передаются: REST-эндпоинт использует конфигурацию сервера."
+    ),
+    response_description="Список маршрутов.",
+)
+async def list_routes(
+    service: RouteServiceDep,
+    q: Annotated[
+        str | None,
+        Query(description="Поисковая строка по названию и остановкам."),
+    ] = None,
+    sort: Annotated[
+        RouteSortField | None,
+        Query(description="Поле сортировки."),
+    ] = None,
+    order: Annotated[
+        RouteSortDirection,
+        Query(description="Направление сортировки: `asc` или `desc`."),
+    ] = RouteSortDirection.ASC,
+    skip: Annotated[int, Query(ge=0, description="Сколько записей пропустить.")] = 0,
+    take: Annotated[
+        int | None,
+        Query(ge=0, le=1000, description="Сколько записей вернуть (не более 1000)."),
+    ] = None,
+) -> list[RouteEntity]:
+    """Вернуть список маршрутов без авторизации по протоколу."""
+
+    sort_conditions: list[RouteSortCondition] = []
+    if sort is not None:
+        sort_conditions.append(
+            RouteSortCondition.model_validate(
+                {
+                    "fieldName": sort,
+                    "isDesc": order is RouteSortDirection.DESC,
+                }
+            )
+        )
+
+    return await service.load(RoutesData(q=q, sort=sort_conditions, skip=skip, take=take))
+
+
+@rest_router.get(
+    "/routes/{route_id}",
+    response_model=RouteByIdEntity,
+    summary="Получить маршрут (REST)",
+    description=(
+        "REST-вариант команды `getRouteById.php`. Возвращает подробное описание "
+        "маршрута с подмаршрутами, точками и остановками.\n\n"
+        "Учётные данные контроллера (`t`, `ct`, `reg`) клиентом не "
+        "передаются: REST-эндпоинт использует конфигурацию сервера."
+    ),
+    response_description="Подробное описание маршрута.",
+    responses={404: {"description": "Маршрут не найден."}},
+)
+async def get_route_by_id_rest(
+    service: RouteServiceDep,
+    route_id: Annotated[int, Path(description="Идентификатор маршрута.")],
+) -> RouteByIdEntity:
+    """Вернуть маршрут без авторизации по протоколу."""
+
+    routes = await service.load_by_id(RouteByIdData(id=route_id))
+    if not routes:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Маршрут не найден.",
+        )
+    return routes[0]
+
+
+@rest_router.get(
+    "/station-routes",
+    response_model=list[StationRouteEntity],
+    summary="Получить список маршрутов для остановки (REST)",
+    description=(
+        "REST-вариант команды `getStationRoutes.php`. Возвращает маршруты, "
+        "проходящие через остановку.\n\n"
+        "Учётные данные контроллера (`t`, `ct`, `reg`) клиентом не "
+        "передаются: REST-эндпоинт использует конфигурацию сервера."
+    ),
+    response_description="Список маршрутов остановки.",
+)
+async def list_station_routes(
+    service: StationRouteServiceDep,
+    sid: Annotated[int, Query(description="Идентификатор остановки.")],
+) -> list[StationRouteEntity]:
+    """Вернуть маршруты остановки без авторизации по протоколу."""
+
+    return await service.load(StationRoutesData(sid=sid))
