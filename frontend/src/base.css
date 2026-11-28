@@ -1,0 +1,49 @@
+:root {
+  font-family: "IBM Plex Sans Variable", system-ui, sans-serif;
+  color: #14233b;
+  background: #edf1f7;
+  font-synthesis: none;
+  --display: "Manrope Variable", system-ui, sans-serif;
+  --paper: #ffffff;
+  --line: #dce4ee;
+  --muted: #526378;
+  --forest: #102039;
+  --accent: #225cb8;
+  --critical: #f4c7ba;
+  --low: #f5deb2;
+  --mid: #e8eecc;
+  --high: #ccebd8;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+button,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+svg {
+  flex: none;
+}

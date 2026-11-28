@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { LatLngTuple } from "leaflet";
-import { get } from "./transportApi";
+import { get } from "./http";
 
 interface Observation {
   key: number;
@@ -169,3 +169,5 @@ export function useLiveVehicles(enabled: boolean) {
     error: enabled ? snapshot?.error : undefined,
   };
 }
+
+export type LiveVehiclesState = ReturnType<typeof useLiveVehicles>;
