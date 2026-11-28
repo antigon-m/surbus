@@ -123,6 +123,11 @@ uvicorn app.main:app --reload
 - `POST /getVehicleForecasts.php` и `POST /api/v1/getVehicleForecasts.php`
 - `POST /getStationForecasts.php` и `POST /api/v1/getStationForecasts.php`
 - `POST /getStationSchedules.php` и `POST /api/v1/getStationSchedules.php`
+- `POST /getRoutes.php` и `POST /api/v1/getRoutes.php`
+- `POST /getStationRoutes.php` и `POST /api/v1/getStationRoutes.php`
+- `POST /getRouteById.php` и `POST /api/v1/getRouteById.php`
+- `POST /likeWebClaim.php` и `POST /api/v1/likeWebClaim.php`
+- `POST /dislikeWebClaim.php` и `POST /api/v1/dislikeWebClaim.php`
 
 Тело запроса — `application/json`. Общие поля:
 
@@ -286,9 +291,10 @@ curl 'http://127.0.0.1:8000/api/v1/addresses/nearest?lat=61.00418&lng=69.00195'
 ## Транспортный портал
 
 Команды контроллера `Api10TransportPortalController` (`ct = 26`). Данные
-хранятся в таблицах `vehicle_forecasts`, `station_forecasts` и
-`station_schedules`. Протокольные команды доступны как по исходным путям, так
-и под `/api/v1`; учётные данные проверяются по настройкам
+хранятся в таблицах `vehicle_forecasts`, `station_forecasts`,
+`station_schedules`, `routes`, `route_subroutes`, `route_points`,
+`route_stations` и `station_routes`. Протокольные команды доступны как по
+исходным путям, так и под `/api/v1`; учётные данные проверяются по настройкам
 `SURBUS_TRANSPORT_PORTAL_CONTROLLER__*`.
 
 ### `POST /getVehicleForecasts.php`
@@ -352,6 +358,58 @@ curl -X POST http://127.0.0.1:8000/getStationSchedules.php \
 Элементы `data` содержат `id`, `scheduleElementId`, `stationId`, `time`,
 `ord`.
 
+### `POST /getRoutes.php`
+
+Список маршрутов с поиском по строке `q` (название, короткое название,
+начальная и конечная остановки; условие `contains`), сортировкой и
+постраничной выдачей.
+
+```bash
+curl -X POST http://127.0.0.1:8000/getRoutes.php \
+  -H "Content-Type: application/json" \
+  -d '{
+    "t": "11111111-50b3-4fec-b922-8a50a1d38366",
+    "ct": 26,
+    "cd": "getRoutes.php",
+    "reg": 86002,
+    "data": {
+      "q": "Центр",
+      "sort": [{"fieldName": "name", "isDesc": false}],
+      "skip": 0,
+      "take": 50
+    }
+  }'
+```
+
+Элементы `data` содержат `id`, `name`, `number`, `routeTypeId`, `shortName`,
+`fromStation`, `toStation`, `tags`, `companyName`, `price`.
+
+### `POST /getStationRoutes.php`
+
+Маршруты, проходящие через остановку `sid` (обязателен).
+
+```bash
+curl -X POST http://127.0.0.1:8000/getStationRoutes.php \
+  -H "Content-Type: application/json" \
+  -d '{
+    "t": "11111111-50b3-4fec-b922-8a50a1d38366",
+    "ct": 26,
+    "cd": "getStationRoutes.php",
+    "reg": 86002,
+    "data": {"sid": 10}
+  }'
+```
+
+Элементы `data` содержат `id`, `name`, `shortName`, `number`, `routeTypeId`,
+`routeRegularTypeId`, `isActive`, `length`, `duration`, `note`.
+
+### `POST /getRouteById.php`
+
+Подробное описание маршрута. Поле `id` необязательно: без него возвращаются
+все маршруты. Элементы `data` содержат `id`, `name`, `shortName`, `number`,
+`fromStation`, `toStation`, `type`, `subroutes` (с `points` и `stations`),
+`companyName`, `price`.
+
 ### REST-ресурсы транспортного портала
 
 Опубликованы только под `/api/v1` и не требуют `t`/`ct`/`reg`:
@@ -361,12 +419,76 @@ curl -X POST http://127.0.0.1:8000/getStationSchedules.php \
 | `GET` | `/api/v1/vehicle-forecasts` | `deviceCode` (необязательный) |
 | `GET` | `/api/v1/station-forecasts` | `sid` (необязательный) |
 | `GET` | `/api/v1/station-schedules` | `sid`, `date`, `rid` (обязательные) |
+| `GET` | `/api/v1/routes` | `q`, `sort`, `order`, `skip`, `take` |
+| `GET` | `/api/v1/routes/{route_id}` | `route_id` в пути |
+| `GET` | `/api/v1/station-routes` | `sid` (обязательный) |
 
 ```bash
 curl 'http://127.0.0.1:8000/api/v1/vehicle-forecasts?deviceCode=A1'
 curl 'http://127.0.0.1:8000/api/v1/station-forecasts?sid=10'
 curl 'http://127.0.0.1:8000/api/v1/station-schedules?sid=10&date=2026-11-28&rid=5'
+curl 'http://127.0.0.1:8000/api/v1/routes?q=Центр&sort=name&order=asc&take=50'
+curl 'http://127.0.0.1:8000/api/v1/routes/1'
+curl 'http://127.0.0.1:8000/api/v1/station-routes?sid=10'
 ```
+
+## Оценки обращений
+
+Команды `likeWebClaim.php` и `dislikeWebClaim.php` выставляют обращению
+оценку «за» или «против» от имени пользователя `wuid`. В спецификации тип
+контроллера не указан, поэтому команды обслуживаются общим контроллером
+`Api10CommonController` (`ct = 23`) с проверкой `t`, `ct` и `reg`.
+
+`wuid` и `webClaimId` обязательны. Голос идемпотентен: повторная оценка тем
+же значением не создаёт новую запись, а смена оценки (`like` → `dislike`)
+заменяет предыдущую.
+
+```bash
+curl -X POST http://127.0.0.1:8000/likeWebClaim.php \
+  -H "Content-Type: application/json" \
+  -d '{
+    "t": "11111111-50b3-4fec-b922-8a50a1d38366",
+    "ct": 23,
+    "cd": "likeWebClaim.php",
+    "reg": 86002,
+    "data": {"wuid": 1, "webClaimId": 10}
+  }'
+```
+
+Состав объекта `data` в спецификации не описан, поэтому возвращается итог
+голосования по обращению:
+
+```json
+{
+  "r": "ok",
+  "data": {"webClaimId": 10, "likes": 1, "dislikes": 0, "value": 1}
+}
+```
+
+`value` — текущая оценка пользователя: `1` — «за», `-1` — «против».
+
+REST-варианты доступны только под `/api/v1` и не требуют `t`/`ct`/`reg`;
+идентификатор пользователя передаётся параметром `wuid`:
+
+| Метод | Путь | Параметры |
+| --- | --- | --- |
+| `POST` | `/api/v1/web-claims/{web_claim_id}/like` | `wuid` (обязательный) |
+| `POST` | `/api/v1/web-claims/{web_claim_id}/dislike` | `wuid` (обязательный) |
+
+```bash
+curl -X POST 'http://127.0.0.1:8000/api/v1/web-claims/10/like?wuid=1'
+```
+
+## Разделы Swagger
+
+В Swagger UI протокольные команды (пути как в спецификации, например
+`/likeWebClaim.php`) и собственные REST-ресурсы (`/api/v1/...`) разнесены по
+разным категориям:
+
+- `Protocol: System windows`, `Protocol: Address`, `Protocol: Transport portal`,
+  `Protocol: Web claims` — команды протокола;
+- `REST API: System windows`, `REST API: Address`, `REST API: Transport portal`,
+  `REST API: Web claims` — REST-ресурсы.
 
 ## Тесты
 
@@ -382,6 +504,10 @@ make test-cov      # покрытие
 - REST-эндпоинты `GET /api/v1/system-windows` и
   `GET /api/v1/addresses/nearest`;
 - команды и REST-ресурсы транспортного портала, включая проверку `ct = 26`;
+- поиск, сортировка и пагинация маршрутов, вложенные подмаршруты/точки/остановки;
+- оценки обращений: создание голоса, идемпотентность, смена оценки,
+  агрегация по пользователям и разделение по обращениям, REST-варианты;
+- разделение протокольных команд и REST-ресурсов по тегам Swagger;
 - проверка токена, номера контроллера и региона;
 - валидация тел запросов (422);
 - фильтрация, сортировка, пагинация, `totalCount`;
@@ -400,7 +526,11 @@ alembic downgrade -1
 
 Первичная миграция создаёт таблицы `system_windows` и `address_points` с
 индексами, миграция `20261128_0002` — таблицы `vehicle_forecasts`,
-`station_forecasts` и `station_schedules`. Модели используют `BigInteger` на
+`station_forecasts` и `station_schedules`, миграция `20261128_0003` —
+таблицы маршрутов `routes`, `route_subroutes`, `route_points`,
+`route_stations` и `station_routes`, миграция `20261128_0004` — таблицу
+оценок обращений `web_claim_votes` с уникальным ограничением по паре
+(`wuid`, `web_claim_id`). Модели используют `BigInteger` на
 PostgreSQL и `Integer` на SQLite, поэтому автоинкремент корректно работает в
 обеих СУБД.
 
@@ -424,9 +554,10 @@ docker compose exec api python -m app.cli seed-demo
   `address_points`. Таблицу адресов можно наполнить импортом или
   `seed-demo`.
 - **Данные транспортного портала.** Прогнозы и расписания хранятся в
-  `vehicle_forecasts`, `station_forecasts` и `station_schedules`. Поле `time`
+  `vehicle_forecasts`, `station_forecasts` и `station_schedules`, маршруты —
+  в `routes` с подмаршрутами, точками и остановками. Поле `time`
   расписания хранится строкой (`HH:MM`), поскольку состав вложенного объекта
-  в спецификации не описан. `vehicleTagIds` хранится в JSON-колонке.
+  в спецификации не описан. `vehicleTagIds` и `tags` хранятся в JSON-колонках.
 - **Обратный геокодинг без PostGIS.** Кандидаты отбираются запросом по
   bounding box, затем ранжируются точной формулой haversine в Python. Это
   сохраняет переносимость между SQLite и PostgreSQL; при больших объёмах
@@ -437,7 +568,15 @@ docker compose exec api python -m app.cli seed-demo
 - **Дублирование путей.** Протокольные пути сохранены без префикса для
   совместимости с существующими клиентами, а `/api/v1/...` — для новых.
   REST-ресурсы (`GET /api/v1/system-windows`, `GET /api/v1/addresses/nearest`)
-  доступны только под версионированным префиксом.
+  доступны только под версионированным префиксом. В Swagger UI протокольные
+  команды и REST-ресурсы разнесены по разным категориям (`Protocol: …` и
+  `REST API: …`).
+- **Оценки обращений.** `likeWebClaim.php`/`dislikeWebClaim.php` обслуживаются
+  общим контроллером (`ct = 23`), поскольку тип контроллера в спецификации не
+  указан. Голоса хранятся в `web_claim_votes`: уникальная пара
+  (`wuid`, `web_claim_id`) делает голос идемпотентным, а смена оценки заменяет
+  предыдущую. Состав `data` в ответе не описан, поэтому возвращается итог
+  голосования (`webClaimId`, `likes`, `dislikes`, `value`).
 - **Токен в REST-эндпоинтах.** Клиент не передаёт `t`/`ct`/`reg`: сервер сам
   использует настроенного контроллера. Это уместно для доверенных
   first-party клиентов; внешняя аутентификация остаётся задачей deployment-слоя.
