@@ -6,7 +6,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.vehicle_animation import VehicleAnimation
+from app.db.models.vehicle_animation import VehicleAnimation
 from app.schemas.vehicle_animation import (
     VehicleAnimationSortCondition,
     VehicleAnimationSortField,

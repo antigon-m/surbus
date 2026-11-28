@@ -3,8 +3,8 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.route import Route
-from app.models.vehicle_animation import VehicleAnimation
+from app.db.models.route import Route
+from app.db.models.vehicle_animation import VehicleAnimation
 
 
 class VehicleInfoRepository:

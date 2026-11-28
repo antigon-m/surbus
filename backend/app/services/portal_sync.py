@@ -21,21 +21,21 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.news import News
-from app.models.region import Region
-from app.models.route import (
+from app.db.models.news import News
+from app.db.models.region import Region
+from app.db.models.route import (
     Route,
     RoutePoint,
     RouteStation,
     RouteSubroute,
     StationRoute,
 )
-from app.models.station import Station
-from app.models.tag import Tag
-from app.models.vehicle_animation import VehicleAnimation
+from app.db.models.station import Station
+from app.db.models.tag import Tag
+from app.db.models.vehicle_animation import VehicleAnimation
 from app.services.portal import PortalClient
 
-# Тип сущности для тэгов новостей (см. ``app.models.tag.Tag``).
+# Тип сущности для тэгов новостей (см. ``app.db.models.tag.Tag``).
 NEWS_TAG_ENTITY_TYPE_ID = 63
 
 _ROUTE_DEFAULTS: dict[str, Any] = {

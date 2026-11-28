@@ -4,7 +4,7 @@ import math
 from dataclasses import dataclass
 
 from app.core.geo import bounding_box, haversine_distance_m
-from app.models.address_point import AddressPoint
+from app.db.models.address_point import AddressPoint
 from app.repositories.address_point import AddressPointRepository
 from app.schemas.address import Address
 

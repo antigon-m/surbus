@@ -7,9 +7,9 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.station_forecast import StationForecast
-from app.models.station_schedule import StationSchedule
-from app.models.vehicle_forecast import VehicleForecast
+from app.db.models.station_forecast import StationForecast
+from app.db.models.station_schedule import StationSchedule
+from app.db.models.vehicle_forecast import VehicleForecast
 from tests.builders import build_transport_command
 
 pytestmark = pytest.mark.anyio

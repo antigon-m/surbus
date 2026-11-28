@@ -7,7 +7,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.web_claim import WebClaimVote
+from app.db.models.web_claim import WebClaimVote
 from tests.builders import build_command
 
 pytestmark = pytest.mark.anyio

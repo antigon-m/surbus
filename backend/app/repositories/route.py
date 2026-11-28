@@ -7,7 +7,7 @@ from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.route import Route, RouteSubroute
+from app.db.models.route import Route, RouteSubroute
 from app.schemas.route import RouteSortCondition, RouteSortField
 
 _COLUMNS: dict[RouteSortField, Any] = {

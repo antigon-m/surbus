@@ -14,12 +14,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.news import News
-from app.models.region import Region
-from app.models.route import Route, RoutePoint, RouteStation, RouteSubroute, StationRoute
-from app.models.station import Station
-from app.models.tag import Tag
-from app.models.vehicle_animation import VehicleAnimation
+from app.db.models.news import News
+from app.db.models.region import Region
+from app.db.models.route import Route, RoutePoint, RouteStation, RouteSubroute, StationRoute
+from app.db.models.station import Station
+from app.db.models.tag import Tag
+from app.db.models.vehicle_animation import VehicleAnimation
 from app.services.portal import PortalClient, PortalError
 from app.services.portal_sync import (
     NEWS_TAG_ENTITY_TYPE_ID,

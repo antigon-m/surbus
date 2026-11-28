@@ -11,8 +11,8 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.news import News
-from app.models.tag import Tag
+from app.db.models.news import News
+from app.db.models.tag import Tag
 from tests.builders import build_transport_command
 
 pytestmark = pytest.mark.anyio

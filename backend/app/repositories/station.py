@@ -3,7 +3,7 @@
 from sqlalchemy import ColumnElement, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.station import Station
+from app.db.models.station import Station
 
 
 def _escape_like(value: str) -> str:

@@ -7,7 +7,7 @@ from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.web_claim import WebClaim, WebClaimImage, WebClaimType, WebClaimVote
+from app.db.models.web_claim import WebClaim, WebClaimImage, WebClaimType, WebClaimVote
 
 
 def _escape_like(value: str) -> str:

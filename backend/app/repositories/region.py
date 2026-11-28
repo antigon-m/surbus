@@ -3,7 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.region import Region
+from app.db.models.region import Region
 
 
 class RegionRepository:

@@ -4,8 +4,8 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.route import Route
-from app.models.vehicle_animation import VehicleAnimation
+from app.db.models.route import Route
+from app.db.models.vehicle_animation import VehicleAnimation
 from tests.builders import build_transport_command
 
 pytestmark = pytest.mark.anyio

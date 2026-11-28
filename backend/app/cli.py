@@ -15,10 +15,10 @@ import httpx
 from sqlalchemy import func, select
 
 from app.core.config import settings
+from app.db.models.address_point import AddressPoint
+from app.db.models.auth import WebUser
+from app.db.models.system_window import SystemWindow
 from app.db.session import async_session_factory, engine
-from app.models.address_point import AddressPoint
-from app.models.auth import WebUser
-from app.models.system_window import SystemWindow
 from app.services.portal import PortalClient, PortalError
 from app.services.portal_sync import (
     SyncStats,

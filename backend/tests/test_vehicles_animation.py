@@ -4,7 +4,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.vehicle_animation import VehicleAnimation
+from app.db.models.vehicle_animation import VehicleAnimation
 from tests.builders import (
     CONTROLLER_ID,
     build_transport_command,

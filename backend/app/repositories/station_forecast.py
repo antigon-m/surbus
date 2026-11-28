@@ -3,7 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.station_forecast import StationForecast
+from app.db.models.station_forecast import StationForecast
 
 
 class StationForecastRepository:

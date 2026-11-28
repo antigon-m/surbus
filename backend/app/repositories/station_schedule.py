@@ -5,7 +5,7 @@ import datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.station_schedule import StationSchedule, StationSchedulesFull
+from app.db.models.station_schedule import StationSchedule, StationSchedulesFull
 
 
 class StationScheduleRepository:

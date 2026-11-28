@@ -10,7 +10,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.poll import Poll, PollOption, PollQuestion
+from app.db.models.poll import Poll, PollOption, PollQuestion
 from tests.builders import build_transport_command
 
 pytestmark = pytest.mark.anyio

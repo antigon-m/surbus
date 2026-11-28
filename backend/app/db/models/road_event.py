@@ -4,7 +4,7 @@ from sqlalchemy import BigInteger, Boolean, Float, Index, Integer, String, Uniqu
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
-from app.models.mixins import TimestampMixin
+from app.db.models.mixins import TimestampMixin
 
 
 class RoadEventType(Base, TimestampMixin):

@@ -3,7 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.route import Route, StationRoute
+from app.db.models.route import Route, StationRoute
 
 
 class StationRouteRepository:

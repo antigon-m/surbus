@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from app.models.vehicle_animation import VehicleAnimation
+from app.db.models.vehicle_animation import VehicleAnimation
 from app.repositories.vehicle_animation import VehicleAnimationRepository
 from app.schemas.vehicle_animation import (
     VehicleAnimationData,

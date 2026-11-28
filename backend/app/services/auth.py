@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from app.models.auth import WebUserSession
+from app.db.models.auth import WebUserSession
 from app.repositories.auth import UserSessionRepository, WebUserRepository
 from app.schemas.auth import LoginData, LoginResult
 from app.utils.security import generate_token, verify_password

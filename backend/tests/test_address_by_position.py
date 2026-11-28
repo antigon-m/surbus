@@ -6,7 +6,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.address_point import AddressPoint
+from app.db.models.address_point import AddressPoint
 from tests.builders import build_command
 
 pytestmark = pytest.mark.anyio

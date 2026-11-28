@@ -6,7 +6,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.route import Route, RoutePoint, RouteStation, RouteSubroute, StationRoute
+from app.db.models.route import Route, RoutePoint, RouteStation, RouteSubroute, StationRoute
 from tests.builders import build_transport_command
 
 pytestmark = pytest.mark.anyio

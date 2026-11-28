@@ -11,7 +11,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.road_event import RoadEvent, RoadEventStatus, RoadEventType
+from app.db.models.road_event import RoadEvent, RoadEventStatus, RoadEventType
 from tests.builders import build_command
 
 pytestmark = pytest.mark.anyio

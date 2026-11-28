@@ -7,7 +7,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.auth import WebUser, WebUserSession
+from app.db.models.auth import WebUser, WebUserSession
 from app.utils.security import hash_password
 from tests.builders import AUTHORIZATION_CONTROLLER_ID, build_command
 

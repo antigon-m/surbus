@@ -2,8 +2,8 @@
 
 from dataclasses import dataclass
 
-from app.models.route import Route
-from app.models.vehicle_animation import VehicleAnimation
+from app.db.models.route import Route
+from app.db.models.vehicle_animation import VehicleAnimation
 from app.repositories.vehicle_info import VehicleInfoRepository
 from app.schemas.vehicle_info import (
     VehicleInfoData,

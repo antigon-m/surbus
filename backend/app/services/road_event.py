@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from app.models.road_event import RoadEvent
+from app.db.models.road_event import RoadEvent
 from app.repositories.road_event import RoadEventRepository
 from app.schemas.road_event import (
     RoadEventData,

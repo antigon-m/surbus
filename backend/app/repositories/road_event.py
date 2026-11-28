@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.road_event import RoadEvent, RoadEventType
+from app.db.models.road_event import RoadEvent, RoadEventType
 
 
 class RoadEventRepository:

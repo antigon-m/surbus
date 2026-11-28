@@ -7,7 +7,7 @@ from sqlalchemy import JSON, BigInteger, Date, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
-from app.models.mixins import TimestampMixin
+from app.db.models.mixins import TimestampMixin
 
 
 class StationSchedule(Base, TimestampMixin):

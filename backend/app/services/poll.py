@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from app.models.poll import PollAnswer
+from app.db.models.poll import PollAnswer
 from app.repositories.poll import PollRepository
 from app.schemas.poll import (
     AddPollAnswerData,

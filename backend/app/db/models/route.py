@@ -6,7 +6,7 @@ from sqlalchemy import JSON, BigInteger, Float, ForeignKey, Index, Integer, Stri
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
-from app.models.mixins import TimestampMixin
+from app.db.models.mixins import TimestampMixin
 
 
 class Route(Base, TimestampMixin):

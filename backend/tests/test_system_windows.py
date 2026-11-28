@@ -6,7 +6,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.system_window import SystemWindow
+from app.db.models.system_window import SystemWindow
 from tests.builders import build_command
 
 pytestmark = pytest.mark.anyio

@@ -4,8 +4,8 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.address_point import AddressPoint
-from app.models.system_window import SystemWindow
+from app.db.models.address_point import AddressPoint
+from app.db.models.system_window import SystemWindow
 
 pytestmark = pytest.mark.anyio
 

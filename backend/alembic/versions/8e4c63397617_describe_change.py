@@ -5,15 +5,12 @@
 Дата создания: 2026-11-28 17:20:19.841105
 
 """
+
 from collections.abc import Sequence
 
-import sqlalchemy as sa
-from alembic import op
-
-
 # идентификаторы ревизии, используемые Alembic.
-revision: str = '8e4c63397617'
-down_revision: str | None = '20261128_0008'
+revision: str = "8e4c63397617"
+down_revision: str | None = "20261128_0008"
 branch_labels: Sequence[str] | None = None
 depends_on: Sequence[str] | None = None
 

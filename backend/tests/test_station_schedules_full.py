@@ -11,7 +11,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.station_schedule import StationSchedulesFull
+from app.db.models.station_schedule import StationSchedulesFull
 from tests.builders import build_transport_command
 
 pytestmark = pytest.mark.anyio

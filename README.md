@@ -35,8 +35,8 @@ backend/
 │   │       ├── endpoints/    # обработчики команд
 │   │       └── router.py     # сборка роутеров
 │   ├── core/                 # настройки, перечисления, геоутилиты
-│   ├── db/                   # Base, engine, фабрика сессий
-│   ├── models/               # ORM-модели
+│   ├── db/                   # Base, engine, фабрика сессий и ORM-модели
+│   │   └── models/           # ORM-модели
 │   ├── repositories/         # SQL-запросы
 │   ├── schemas/              # Pydantic-схемы запросов/ответов
 │   ├── services/             # бизнес-логика и авторизация

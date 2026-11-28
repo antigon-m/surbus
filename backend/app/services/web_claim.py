@@ -7,7 +7,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from app.models.web_claim import WebClaim, WebClaimImage, WebClaimVote
+from app.db.models.web_claim import WebClaim, WebClaimImage, WebClaimVote
 from app.repositories.web_claim import WebClaimRepository, WebClaimVoteRepository
 from app.schemas.web_claim import (
     GetWebClaimImageData,

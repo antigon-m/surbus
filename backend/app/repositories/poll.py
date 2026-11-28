@@ -6,7 +6,7 @@ from sqlalchemy import distinct, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.models.poll import Poll, PollAnswer, PollQuestion
+from app.db.models.poll import Poll, PollAnswer, PollQuestion
 
 
 class PollRepository:

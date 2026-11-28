@@ -7,7 +7,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.road_event import RoadEvent
+from app.db.models.road_event import RoadEvent
 from tests.builders import build_command
 
 pytestmark = pytest.mark.anyio
