@@ -1,8 +1,8 @@
 """Интерфейс командной строки.
 
 Запустите ``python -m app.cli seed-demo``, чтобы добавить демонстрационные
-системные окна и адресные точки. Команда идемпотентна: таблицы заполняются
-только когда пусты.
+системные окна, адресные точки и пользователя. Команда идемпотентна: таблицы
+заполняются только когда пусты.
 """
 
 import argparse
@@ -14,7 +14,9 @@ from sqlalchemy import func, select
 
 from app.db.session import async_session_factory, engine
 from app.models.address_point import AddressPoint
+from app.models.auth import WebUser
 from app.models.system_window import SystemWindow
+from app.utils.security import hash_password
 
 DEMO_WINDOWS: tuple[dict[str, Any], ...] = (
     {"name": "Главная", "icon": "home", "url": "/"},
@@ -48,6 +50,13 @@ DEMO_ADDRESS_POINTS: tuple[dict[str, Any], ...] = (
 )
 
 
+DEMO_USER: dict[str, str] = {
+    "login": "demo",
+    "password": "demo",
+    "description": "Демонстрационный пользователь",
+}
+
+
 async def _seed_demo_data() -> None:
     async with async_session_factory() as session:
         window_count = int(await session.scalar(select(func.count(SystemWindow.id))) or 0)
@@ -57,6 +66,16 @@ async def _seed_demo_data() -> None:
         address_count = int(await session.scalar(select(func.count(AddressPoint.id))) or 0)
         if address_count == 0:
             session.add_all(AddressPoint(**item) for item in DEMO_ADDRESS_POINTS)
+
+        user_count = int(await session.scalar(select(func.count(WebUser.id))) or 0)
+        if user_count == 0:
+            session.add(
+                WebUser(
+                    login=DEMO_USER["login"],
+                    password_hash=hash_password(DEMO_USER["password"]),
+                    description=DEMO_USER["description"],
+                )
+            )
 
         await session.commit()
 

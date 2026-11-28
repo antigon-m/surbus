@@ -57,8 +57,12 @@ from app.schemas.station_route import (
     StationRoutesResponse,
 )
 from app.schemas.station_schedule import (
+    GetStationSchedulesFullRequest,
     StationScheduleEntity,
     StationSchedulesData,
+    StationSchedulesFullData,
+    StationSchedulesFullEntity,
+    StationSchedulesFullResponse,
     StationSchedulesRequest,
     StationSchedulesResponse,
 )
@@ -462,3 +466,73 @@ async def list_station_routes(
     """Вернуть маршруты остановки без авторизации по протоколу."""
 
     return await service.load(StationRoutesData(sid=sid))
+
+
+@router.post(
+    "/getStationSchedulesFull.php",
+    response_model=StationSchedulesFullResponse,
+    summary="Получить полное расписание остановки",
+    description=(
+        "Возвращает полное расписание остановки для маршрута: точки отправления "
+        "(`byTrips`) или интервалы движения (`byIntervals`). Состав элементов "
+        "`points` и `intervals` в спецификации не описан и передаётся без "
+        "преобразования.\n\n"
+        "Перед выполнением команды проверяются учётные данные контроллера "
+        "транспортного портала: `t`, `ct` и `reg`. При ошибке авторизации "
+        'возвращается HTTP 200 с `r = "no auth"` или `r = "denied"`.'
+    ),
+    response_description="Конверт с полным расписанием остановки.",
+)
+async def get_station_schedules_full(
+    request: GetStationSchedulesFullRequest,
+    authorizer: TransportPortalAuthorizerDep,
+    service: StationScheduleServiceDep,
+) -> StationSchedulesFullResponse:
+    """Выполнить команду ``getStationSchedulesFull.php``."""
+
+    failure = authorizer.authorize(
+        token=request.t,
+        controller_id=request.ct,
+        region_id=request.reg,
+    )
+    if failure is not None:
+        return StationSchedulesFullResponse(
+            r=failure.reason,
+            reason=failure.code,
+            message=failure.message,
+        )
+
+    schedule = await service.load_full(request.data)
+    return StationSchedulesFullResponse(r=CommandResult.OK, data=schedule)
+
+
+@rest_router.get(
+    "/station-schedules/full",
+    response_model=StationSchedulesFullEntity,
+    summary="Получить полное расписание остановки (REST)",
+    description=(
+        "REST-вариант команды `getStationSchedulesFull.php`. Возвращает полное "
+        "расписание остановки для маршрута.\n\n"
+        "Учётные данные контроллера (`t`, `ct`, `reg`) клиентом не "
+        "передаются: REST-эндпоинт использует конфигурацию сервера."
+    ),
+    response_description="Полное расписание остановки.",
+)
+async def get_station_schedules_full_rest(
+    service: StationScheduleServiceDep,
+    sid: Annotated[int, Query(description="Идентификатор остановки.")],
+    rtype: Annotated[str, Query(min_length=1, description="Тип маршрута.")],
+    rnum: Annotated[str, Query(min_length=1, description="Номер маршрута.")],
+    date: Annotated[
+        datetime.date | None,
+        Query(description="Дата расписания в формате ISO 8601 (YYYY-MM-DD)."),
+    ] = None,
+    rid: Annotated[
+        int | None,
+        Query(description="Идентификатор маршрута."),
+    ] = None,
+) -> StationSchedulesFullEntity:
+    """Вернуть полное расписание остановки без авторизации по протоколу."""
+
+    data = StationSchedulesFullData(sid=sid, rtype=rtype, rnum=rnum, date=date, rid=rid)
+    return await service.load_full(data)

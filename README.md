@@ -40,6 +40,7 @@ backend/
 │   ├── repositories/         # SQL-запросы
 │   ├── schemas/              # Pydantic-схемы запросов/ответов
 │   ├── services/             # бизнес-логика и авторизация
+│   ├── utils/                # хеширование паролей, токены сессий
 │   ├── cli.py                # консольные команды
 │   └── main.py               # точка входа приложения
 └── tests/                    # pytest
@@ -59,7 +60,7 @@ pip install -e ".[dev]"
 cp .env.example .env
 
 alembic upgrade head               # создать схему БД
-python -m app.cli seed-demo        # необязательно: демо-окна и адреса
+python -m app.cli seed-demo        # необязательно: демо-окна, адреса и пользователь
 uvicorn app.main:app --reload
 ```
 
@@ -126,8 +127,30 @@ uvicorn app.main:app --reload
 - `POST /getRoutes.php` и `POST /api/v1/getRoutes.php`
 - `POST /getStationRoutes.php` и `POST /api/v1/getStationRoutes.php`
 - `POST /getRouteById.php` и `POST /api/v1/getRouteById.php`
+- `POST /getStationSchedulesFull.php` и `POST /api/v1/getStationSchedulesFull.php`
+- `POST /getRegions.php` и `POST /api/v1/getRegions.php`
+- `POST /getStations.php` и `POST /api/v1/getStations.php`
+- `POST /getTags.php` и `POST /api/v1/getTags.php`
+- `POST /getNews.php` и `POST /api/v1/getNews.php`
+- `POST /getNewsById.php` и `POST /api/v1/getNewsById.php`
+- `POST /getVehiclesAnimation.php` и `POST /api/v1/getVehiclesAnimation.php`
+- `POST /getVehicleInfo.php` и `POST /api/v1/getVehicleInfo.php`
+- `POST /getPolls.php` и `POST /api/v1/getPolls.php`
+- `POST /getPollById.php` и `POST /api/v1/getPollById.php`
+- `POST /addPollAnswer.php` и `POST /api/v1/addPollAnswer.php`
+- `POST /getPollStatisticsById.php` и `POST /api/v1/getPollStatisticsById.php`
 - `POST /likeWebClaim.php` и `POST /api/v1/likeWebClaim.php`
 - `POST /dislikeWebClaim.php` и `POST /api/v1/dislikeWebClaim.php`
+- `POST /addWebClaim.php` и `POST /api/v1/addWebClaim.php`
+- `POST /getWebClaims.php` и `POST /api/v1/getWebClaims.php`
+- `POST /getWebClaimTypes.php` и `POST /api/v1/getWebClaimTypes.php`
+- `POST /getWebClaimImage.php` и `POST /api/v1/getWebClaimImage.php`
+- `POST /addRoadEvent.php` и `POST /api/v1/addRoadEvent.php`
+- `POST /getRoadEvents.php` и `POST /api/v1/getRoadEvents.php`
+- `POST /getRoadEventTypes.php` и `POST /api/v1/getRoadEventTypes.php`
+- `POST /login` и `POST /api/v1/login`
+- `POST /logout` и `POST /api/v1/logout`
+- `POST /precaptchaRequest.php` и `POST /api/v1/precaptchaRequest.php`
 
 Тело запроса — `application/json`. Общие поля:
 
@@ -292,8 +315,10 @@ curl 'http://127.0.0.1:8000/api/v1/addresses/nearest?lat=61.00418&lng=69.00195'
 
 Команды контроллера `Api10TransportPortalController` (`ct = 26`). Данные
 хранятся в таблицах `vehicle_forecasts`, `station_forecasts`,
-`station_schedules`, `routes`, `route_subroutes`, `route_points`,
-`route_stations` и `station_routes`. Протокольные команды доступны как по
+`station_schedules`, `station_schedules_full`, `routes`, `route_subroutes`,
+`route_points`, `route_stations` и `station_routes`; анимация — в
+`vehicle_animations`. Справочники хранятся в `regions`, `stations`, `tags`, а
+новости — в `news` с связью `news_tags`. Протокольные команды доступны как по
 исходным путям, так и под `/api/v1`; учётные данные проверяются по настройкам
 `SURBUS_TRANSPORT_PORTAL_CONTROLLER__*`.
 
@@ -410,6 +435,97 @@ curl -X POST http://127.0.0.1:8000/getStationRoutes.php \
 `fromStation`, `toStation`, `type`, `subroutes` (с `points` и `stations`),
 `companyName`, `price`.
 
+### `POST /getStationSchedulesFull.php`
+
+Полное расписание остановки для маршрута. Обязательные поля `data`: `sid`,
+`rtype` (тип маршрута) и `rnum` (номер маршрута); необязательные — `date` и
+`rid`. Ответ — объект `{ "type": ..., "points": [...], "intervals": [...] }`,
+где `type` принимает значение `byTrips` (отправления) или `byIntervals`
+(интервалы). Состав элементов `points`/`intervals` в спецификации не описан,
+поэтому они передаются без преобразования. Если сохранённого расписания нет,
+возвращается пустое представление `byIntervals`.
+
+### Справочники
+
+```text
+POST /getRegions.php   — регионы, обслуживаемые порталом
+POST /getStations.php  — остановки (поиск `q`, пагинация `skip`/`take`)
+POST /getTags.php      — тэги (фильтр `forEntityTypeId`)
+```
+
+Регионы отдаются полями `id`, `name`, `lat`, `lng`, `zoom`. Остановки — `id`,
+`name`, `description`, `adress`, `direction`, `lat`, `lng`, `shortname`, `tags`;
+имена `adress` и `shortname` сохранены как в ответе портала. Строка `q`
+ищется по названию, короткому названию, описанию и адресу с условием
+`contains`.
+
+### Новости
+
+```text
+POST /getNews.php      — список новостей (поиск `q`, `date`, пагинация)
+POST /getNewsById.php  — новость по `data.nid`
+```
+
+Новость содержит `id`, `title`, `contentHtml`, `startShowTimeUtc` и `tags`.
+`getNewsById.php` возвращает одиночный объект в `data` (не массив); если
+новость не найдена — `r = "ok"` с `data = null`.
+
+### `POST /getVehiclesAnimation.php`
+
+Состояние и траектория транспортных средств для анимации движения. Поля
+`data`: `curk` (порог номера анимации — в выдачу попадают записи с
+`key > curk`), `rids` (идентификаторы маршрутов через запятую), `sort`, `skip`,
+`take` (не более 1000).
+
+`data` ответа — объект `{"maxkey": ..., "anims": [...]}`: `maxkey` —
+наибольший номер анимации (его клиент передаёт как `curk` в следующем
+запросе), `anims` — список состояний. Элементы `anims` повторяют спецификацию:
+`key`, `bigJump`, `animPoints`, `gosNum`, `garageNum`, `navTime`, `lat`, `lng`,
+`speed`, `dir`, `rid`, `srid`, `rtype`, `rnum`, `stateId`, `lowFloor`, `wifi`,
+`flags`, `deviceCode`.
+
+```bash
+curl -X POST http://127.0.0.1:8000/getVehiclesAnimation.php \
+  -H "Content-Type: application/json" \
+  -d '{
+    "t": "11111111-50b3-4fec-b922-8a50a1d38366",
+    "ct": 26,
+    "cd": "getVehiclesAnimation.php",
+    "reg": 86002,
+    "data": {"curk": 0, "rids": "1,2", "take": 50}
+  }'
+```
+
+### `POST /getVehicleInfo.php`
+
+Сведения о транспортном средстве. Команда отсутствует в документации, но
+используется клиентом портала для карточки ТС; контракт восстановлен по
+клиентскому приложению. Поле `data.deviceCode` (код навигационного устройства —
+он же идентификатор ТС на карте) обязательно. Ответ — снимок последнего замера
+ТС из `vehicle_animations` (`deviceCode`, `gosNum`, `garageNum`, `rid`, `srid`,
+`rtype`, `rnum`, `stateId`, `lowFloor`, `wifi`, `navTime`, `lat`, `lng`, `speed`,
+`dir`) и сведения о маршруте `route`, если он есть в справочнике. Если ТС не
+найдено, возвращается `r = "ok"` без данных.
+
+### Опросы
+
+```text
+POST /getPolls.php              — список опросов (пагинация)
+POST /getPollById.php           — опрос с вопросами и вариантами ответа
+POST /addPollAnswer.php         — отправка ответов на опрос
+POST /getPollStatisticsById.php — статистика прохождения опроса
+```
+
+Опрос содержит `id`, `title`, `content` и список вопросов `questions` (`id`,
+`text`, `order`, `options: [{id, text, order}]`). Ответы передаются в
+`data.answers` массивом `{questionId, optionId}` либо `{questionId,
+ownAnswerText}`. Повторный ответ того же `wuid` не сохраняется: `result`
+равен `already answered`, а статистика возвращается без изменений. Статистика —
+`{totalUsers, answers: [{questionId, statistics: [{optionId, count}]}]}`;
+собственные ответы агрегируются под `optionId = 0`. Состав ответов команд
+`addPollAnswer.php` и `getPollStatisticsById.php` в документации не описан,
+поэтому контракт восстановлен по клиентскому приложению.
+
 ### REST-ресурсы транспортного портала
 
 Опубликованы только под `/api/v1` и не требуют `t`/`ct`/`reg`:
@@ -419,18 +535,126 @@ curl -X POST http://127.0.0.1:8000/getStationRoutes.php \
 | `GET` | `/api/v1/vehicle-forecasts` | `deviceCode` (необязательный) |
 | `GET` | `/api/v1/station-forecasts` | `sid` (необязательный) |
 | `GET` | `/api/v1/station-schedules` | `sid`, `date`, `rid` (обязательные) |
+| `GET` | `/api/v1/station-schedules/full` | `sid`, `rtype`, `rnum` (обязательные), `date`, `rid` |
 | `GET` | `/api/v1/routes` | `q`, `sort`, `order`, `skip`, `take` |
 | `GET` | `/api/v1/routes/{route_id}` | `route_id` в пути |
 | `GET` | `/api/v1/station-routes` | `sid` (обязательный) |
+| `GET` | `/api/v1/vehicles-animation` | `curk`, `rids`, `sort`, `order`, `skip`, `take` |
+| `GET` | `/api/v1/regions` | — |
+| `GET` | `/api/v1/stations` | `q`, `skip`, `take` |
+| `GET` | `/api/v1/tags` | `forEntityTypeId` (необязательный) |
+| `GET` | `/api/v1/news` | `q`, `date`, `skip`, `take` |
+| `GET` | `/api/v1/news/{news_id}` | `news_id` в пути; 404, если не найдено |
+| `GET` | `/api/v1/vehicles/{device_code}` | `device_code` в пути; 404, если не найдено |
+| `GET` | `/api/v1/polls` | `skip`, `take` |
+| `GET` | `/api/v1/polls/{poll_id}` | `poll_id` в пути; 404, если не найдено |
+| `GET` | `/api/v1/polls/{poll_id}/statistics` | `poll_id` в пути |
+| `POST` | `/api/v1/polls/{poll_id}/answers` | тело `{wuid, answers}` |
+| `POST` | `/api/v1/auth/precaptcha` | — |
 
 ```bash
 curl 'http://127.0.0.1:8000/api/v1/vehicle-forecasts?deviceCode=A1'
 curl 'http://127.0.0.1:8000/api/v1/station-forecasts?sid=10'
 curl 'http://127.0.0.1:8000/api/v1/station-schedules?sid=10&date=2026-11-28&rid=5'
+curl 'http://127.0.0.1:8000/api/v1/station-schedules/full?sid=10&rtype=bus&rnum=1'
 curl 'http://127.0.0.1:8000/api/v1/routes?q=Центр&sort=name&order=asc&take=50'
 curl 'http://127.0.0.1:8000/api/v1/routes/1'
 curl 'http://127.0.0.1:8000/api/v1/station-routes?sid=10'
+curl 'http://127.0.0.1:8000/api/v1/vehicles-animation?rids=1,2&sort=speed&order=desc&take=50'
+curl 'http://127.0.0.1:8000/api/v1/stations?q=Вокзал&take=20'
+curl 'http://127.0.0.1:8000/api/v1/tags?forEntityTypeId=63'
+curl 'http://127.0.0.1:8000/api/v1/news?take=20'
+curl 'http://127.0.0.1:8000/api/v1/vehicles/D100'
+curl 'http://127.0.0.1:8000/api/v1/polls'
+curl 'http://127.0.0.1:8000/api/v1/polls/1/statistics'
+curl -X POST 'http://127.0.0.1:8000/api/v1/polls/1/answers' \
+  -H 'Content-Type: application/json' \
+  -d '{"wuid": 1, "answers": [{"questionId": 1, "optionId": 2}]}'
 ```
+
+`GET /api/v1/vehicles-animation` повторяет форму протокольного ответа —
+объект `{"maxkey": ..., "anims": [...]}`.
+
+## Авторизация
+
+Контроллер авторизации имеет номер `ct = 0`, доступен всегда и не требует
+настройки на сервере. Команды не используют общий `ControllerAuthorizer`:
+`login` проверяет только `ct`, а `logout` принимает любой токен.
+
+Пользователи хранятся в `web_users` (пароль — хеш `pbkdf2_sha256`), активные
+сессии — в `web_user_sessions`. Демо-пользователь `demo` / `demo` (описание
+«Демонстрационный пользователь») создаётся командой `seed-demo`.
+
+### `POST /login`
+
+Проверяет `data.user` и `data.pass` и возвращает токен сессии. Поля `t` и
+`reg` структурно обязательны, но не проверяются. При неверных кредах
+возвращается HTTP 200 с `r = "fail"`, `reason = "invalid_credentials"`.
+
+```bash
+curl -X POST http://127.0.0.1:8000/login \
+  -H "Content-Type: application/json" \
+  -d '{
+    "t": "11111111-50b3-4fec-b922-8a50a1d38366",
+    "ct": 0,
+    "cd": "login",
+    "reg": 86002,
+    "data": {"user": "demo", "pass": "demo"}
+  }'
+```
+
+Ответ: `data` содержит `token`, `userId` (строка) и `userDescription`.
+
+### `POST /logout`
+
+Удаляет сессию по переданному токену `t`. Команда идемпотентна: если сессии
+нет, всё равно возвращается `r = "ok"`.
+
+```bash
+curl -X POST http://127.0.0.1:8000/logout \
+  -H "Content-Type: application/json" \
+  -d '{
+    "t": "<токен из login>",
+    "ct": 0,
+    "cd": "logout",
+    "reg": 86002
+  }'
+```
+
+### REST-авторизация
+
+Для доверенных клиентов без конверта команды доступны:
+
+```text
+POST /api/v1/auth/login   — тело {"user": "demo", "pass": "demo"}
+POST /api/v1/auth/logout  — тело {"token": "<токен>"}
+```
+
+`POST /api/v1/auth/login` возвращает объект `{token, userId, userDescription}`
+напрямую (без оболочки `r`); при неверных кредах — HTTP 401 с
+`detail = "Неверный логин или пароль."`. `POST /api/v1/auth/logout` всегда
+возвращает `204 No Content` и идемпотентен.
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"user": "demo", "pass": "demo"}'
+```
+
+### `POST /precaptchaRequest.php`
+
+Подготовительный запрос к капче при входе. Команда доступна без `t`/`ct`/`reg`:
+клиент передаёт только название команды и необязательный токен капчи `tk`. На
+данном сервере капча не настроена, поэтому возвращается `r = "ok"`,
+`reason = "precaptcha success"` и `data = {"precaptcha": true}`.
+
+```bash
+curl -X POST http://127.0.0.1:8000/precaptchaRequest.php \
+  -H "Content-Type: application/json" \
+  -d '{"cd": "precaptchaRequest.php", "tk": ""}'
+```
+
+REST-аналог — `POST /api/v1/auth/precaptcha` (возвращает `{"precaptcha": true}`).
 
 ## Оценки обращений
 
@@ -465,6 +689,28 @@ curl -X POST http://127.0.0.1:8000/likeWebClaim.php \
 }
 ```
 
+REST-аналоги (только `/api/v1`):
+
+```text
+GET  /api/v1/web-claims?wuid=1
+POST /api/v1/web-claims
+GET  /api/v1/web-claim-images/{image_id}
+POST /api/v1/web-claims/{web_claim_id}/like?wuid=1
+POST /api/v1/web-claims/{web_claim_id}/dislike?wuid=1
+GET  /api/v1/web-claim-types
+```
+
+`GET /api/v1/web-claims` принимает `wuid` (обязательный, определяет поле
+`like`), а также необязательные `q` и `date`. `POST /api/v1/web-claims`
+принимает обращение в формате `multipart/form-data` (поля `title`, `content`,
+`contact_email`, `wuid`, `type_id`, `lat`, `lng` и файлы `images`) и
+возвращает созданную запись с HTTP 201. `GET /api/v1/web-claim-images/{image_id}`
+отдаёт бинарное содержимое картинки (HTTP 404, если её нет).
+
+`GET /api/v1/web-claim-types` — REST-вариант команды `getWebClaimTypes.php`,
+которая обслуживается общим контроллером (`ct = 23`) и возвращает
+справочник типов обращений (`id`, `name`).
+
 `value` — текущая оценка пользователя: `1` — «за», `-1` — «против».
 
 REST-варианты доступны только под `/api/v1` и не требуют `t`/`ct`/`reg`;
@@ -479,6 +725,117 @@ REST-варианты доступны только под `/api/v1` и не т�
 curl -X POST 'http://127.0.0.1:8000/api/v1/web-claims/10/like?wuid=1'
 ```
 
+## Обращения и дорожные события
+
+Обращения хранятся в `web_claims`, их типы и статусы — в `web_claim_types` и
+`web_claim_statuses`, картинки — в `web_claim_images`. Команды обслуживаются
+общим контроллером (`ct = 23`).
+
+### `POST /addWebClaim.php`
+
+Добавляет обращение вместе с картинками. Запрос передаётся в формате
+`multipart/form-data`: параметры команды и поля обращения — обычные части
+формы (`data.title`, `data.content`, `data.contactEmail`, `data.wuid`,
+`data.typeId`, `data.lat`, `data.lng`), файлы — в поле `data.images`.
+`data.title`, `data.wuid`, `data.typeId`, `data.lat`, `data.lng`
+обязательны. Ответ: `{ "r": "ok", "data": <id обращения> }`.
+
+```bash
+curl -X POST http://127.0.0.1:8000/addWebClaim.php \
+  -F t=11111111-50b3-4fec-b922-8a50a1d38366 \
+  -F ct=23 \
+  -F cd=addWebClaim.php \
+  -F reg=86002 \
+  -F data.title="Яма на дороге" \
+  -F data.content="Огромная яма на перекрёстке" \
+  -F data.wuid=1 \
+  -F data.typeId=1 \
+  -F data.lat=61.00417 \
+  -F data.lng=69.00194 \
+  -F data.images=@photo.png
+```
+
+### `POST /getWebClaims.php`
+
+Список обращений. `wuid` обязателен и определяет значение поля `like`;
+`q` ищет подстроку в заголовке и содержании, `date` (`YYYY-MM-DD`)
+ограничивает выдачу одним днём (UTC).
+
+```bash
+curl -X POST http://127.0.0.1:8000/getWebClaims.php \
+  -H "Content-Type: application/json" \
+  -d '{
+    "t": "11111111-50b3-4fec-b922-8a50a1d38366",
+    "ct": 23,
+    "cd": "getWebClaims.php",
+    "reg": 86002,
+    "data": {"wuid": 1, "q": "яма", "date": "2026-11-28"}
+  }'
+```
+
+Элементы `data` содержат `id`, `title`, `content`, `creationTimeUtc`,
+`response`, `lat`, `lng`, вложенные `type` и `status`, `like`, `totalLikes`,
+`totalDislikes`, `imageIds`.
+
+### `POST /getWebClaimImage.php`
+
+Возвращает бинарное содержимое картинки (`image/*`) по `data.imageId*`.
+При ошибке авторизации возвращается JSON-конверт с `r`, при отсутствии
+картинки — HTTP 404.
+
+```bash
+curl -X POST http://127.0.0.1:8000/getWebClaimImage.php \
+  -H "Content-Type: application/json" \
+  -d '{
+    "t": "11111111-50b3-4fec-b922-8a50a1d38366",
+    "ct": 23,
+    "cd": "getWebClaimImage.php",
+    "reg": 86002,
+    "data": {"imageId": 1}
+  }' --output image.png
+```
+
+### `POST /addRoadEvent.php`
+
+Добавляет дорожное событие (таблица `road_events`). Обязательные поля —
+`data.title`, `data.typeId`, `data.lat`, `data.lng`, `data.webUserId`. Ответ:
+`{ "r": "ok", "data": <id события> }`.
+
+```bash
+curl -X POST http://127.0.0.1:8000/addRoadEvent.php \
+  -H "Content-Type: application/json" \
+  -d '{
+    "t": "11111111-50b3-4fec-b922-8a50a1d38366",
+    "ct": 23,
+    "cd": "addRoadEvent.php",
+    "reg": 86002,
+    "data": {
+      "title": "Дорожные работы",
+      "typeId": 1,
+      "lat": 61.00417,
+      "lng": 69.00194,
+      "webUserId": 1
+    }
+  }'
+```
+
+### `POST /getRoadEvents.php` и `POST /getRoadEventTypes.php`
+
+`getRoadEvents.php` возвращает список событий (новые — первыми); элемент `data`
+содержит `id`, `title`, `creationTimeUtc`, `lat`, `lng` и вложенные `type`
+(`id`, `name`, `iconName`) и `status` (`id`, `name`, `isDefault`, `isHidden`).
+`getRoadEventTypes.php` отдаёт справочник типов с иконками. Обе команды
+обслуживаются общим контроллером (`ct = 23`).
+
+```text
+GET  /api/v1/road-events       — REST-вариант getRoadEvents.php
+POST /api/v1/road-events       — REST-вариант addRoadEvent.php
+GET  /api/v1/road-event-types  — REST-вариант getRoadEventTypes.php
+```
+
+`POST /api/v1/road-events` принимает событие в теле JSON (`title`, `typeId`,
+`lat`, `lng`, `webUserId`) и возвращает созданную запись с HTTP 201.
+
 ## Разделы Swagger
 
 В Swagger UI протокольные команды (пути как в спецификации, например
@@ -486,9 +843,13 @@ curl -X POST 'http://127.0.0.1:8000/api/v1/web-claims/10/like?wuid=1'
 разным категориям:
 
 - `Protocol: System windows`, `Protocol: Address`, `Protocol: Transport portal`,
-  `Protocol: Web claims` — команды протокола;
+  `Protocol: Reference data`, `Protocol: News`, `Protocol: Polls`,
+  `Protocol: Authorization`, `Protocol: Web claims`, `Protocol: Road events` —
+  команды протокола;
 - `REST API: System windows`, `REST API: Address`, `REST API: Transport portal`,
-  `REST API: Web claims` — REST-ресурсы.
+  `REST API: Reference data`, `REST API: News`, `REST API: Polls`,
+  `REST API: Web claims`, `REST API: Road events`, `REST API: Authorization` —
+  REST-ресурсы.
 
 ## Тесты
 
@@ -507,6 +868,28 @@ make test-cov      # покрытие
 - поиск, сортировка и пагинация маршрутов, вложенные подмаршруты/точки/остановки;
 - оценки обращений: создание голоса, идемпотентность, смена оценки,
   агрегация по пользователям и разделение по обращениям, REST-варианты;
+- обращения: добавление с картинками и без, список с фильтрами по `q` и `date`,
+  подсчёт `like`/`totalLikes`/`totalDislikes`, выдача картинки и 404, REST-список,
+  REST-создание и REST-выдача картинки;
+- дорожные события: создание (включая REST), разграничение записей, валидация и
+  авторизация;
+- чтение дорожных событий: вложенные `type`/`status`, справочник типов и REST;
+- справочники: регионы, остановки с поиском и пагинацией, тэги с фильтром;
+- новости: упорядочивание по дате, поиск `q`, фильтр `date`, новость по `id`,
+  REST-список, REST-элемент и 404;
+- полное расписание остановки: `byTrips`, дефолт `byIntervals` и REST;
+- типы обращений: протокольная команда и REST-справочник;
+- авторизация: успешный вход, неверные креды, создание/удаление сессии,
+  идемпотентный `logout`, `ct = 0`, версионированные пути, REST `login`/`logout`;
+- анимация транспорта: список, `curk`, `rids`, сортировка, пагинация,
+  авторизация `ct = 26`, REST-вариант (`maxkey`/`anims`, `garageNum`) и теги
+  Swagger;
+- сведения о ТС: последний замер по `deviceCode`, вложенный маршрут, пустой
+  результат, 422 без `deviceCode` и REST с 404;
+- опросы: список, вопросы и варианты ответа `order`, отправка ответов,
+  повторный ответ `already answered`, статистика `totalUsers` и REST-варианты с
+  404;
+- капча: `precaptchaRequest.php` без `t`/`ct`/`reg` и REST-вариант;
 - разделение протокольных команд и REST-ресурсов по тегам Swagger;
 - проверка токена, номера контроллера и региона;
 - валидация тел запросов (422);
@@ -530,9 +913,18 @@ alembic downgrade -1
 таблицы маршрутов `routes`, `route_subroutes`, `route_points`,
 `route_stations` и `station_routes`, миграция `20261128_0004` — таблицу
 оценок обращений `web_claim_votes` с уникальным ограничением по паре
-(`wuid`, `web_claim_id`). Модели используют `BigInteger` на
-PostgreSQL и `Integer` на SQLite, поэтому автоинкремент корректно работает в
-обеих СУБД.
+(`wuid`, `web_claim_id`), миграция `20261128_0005` — таблицы обращений
+`web_claims`, их типов и статусов, картинок и дорожных событий, а миграция
+`20261128_0006` — таблицы пользователей `web_users`, их сессий
+`web_user_sessions` и анимаций `vehicle_animations`, а миграция
+`20261128_0007` — таблицы справочников (`regions`, `tags`, `stations`), новостей
+(`news`, `news_tags`), типов и статусов дорожных событий
+(`road_event_types`, `road_event_statuses`), полных расписаний
+(`station_schedules_full`), а также колонки `road_events.status_id` и
+`vehicle_animations.garage_num`, а миграция `20261128_0008` — таблицы опросов
+(`polls`, `poll_questions`, `poll_options`, `poll_answers`). Модели используют
+`BigInteger` на PostgreSQL и `Integer` на SQLite, поэтому автоинкремент
+корректно работает в обеих СУБД.
 
 ## Docker
 
@@ -554,10 +946,12 @@ docker compose exec api python -m app.cli seed-demo
   `address_points`. Таблицу адресов можно наполнить импортом или
   `seed-demo`.
 - **Данные транспортного портала.** Прогнозы и расписания хранятся в
-  `vehicle_forecasts`, `station_forecasts` и `station_schedules`, маршруты —
-  в `routes` с подмаршрутами, точками и остановками. Поле `time`
-  расписания хранится строкой (`HH:MM`), поскольку состав вложенного объекта
-  в спецификации не описан. `vehicleTagIds` и `tags` хранятся в JSON-колонках.
+  `vehicle_forecasts`, `station_forecasts`, `station_schedules` и
+  `station_schedules_full`, маршруты — в `routes` с подмаршрутами, точками и
+  остановками; справочники — в `regions`, `stations`, `tags`, а новости — в
+  `news`. Поле `time` расписания хранится строкой (`HH:MM`), поскольку состав
+  вложенного объекта в спецификации не описан. `vehicleTagIds`, `tags` и
+  `payload` полного расписания хранятся в JSON-колонках.
 - **Обратный геокодинг без PostGIS.** Кандидаты отбираются запросом по
   bounding box, затем ранжируются точной формулой haversine в Python. Это
   сохраняет переносимость между SQLite и PostgreSQL; при больших объёмах
@@ -577,9 +971,70 @@ docker compose exec api python -m app.cli seed-demo
   (`wuid`, `web_claim_id`) делает голос идемпотентным, а смена оценки заменяет
   предыдущую. Состав `data` в ответе не описан, поэтому возвращается итог
   голосования (`webClaimId`, `likes`, `dislikes`, `value`).
+- **Обращения и дорожные события.** Обращения, их типы/статусы и картинки
+  хранятся в отдельных таблицах; `addWebClaim.php` принимает
+  `multipart/form-data`, как указано в спецификации, а картинки сохраняются в
+  `web_claim_images` (BLOB) и отдаются `getWebClaimImage.php` как `image/*`.
+  `getWebClaims.php` не фильтрует по `wuid`: параметр нужен, чтобы вычислить
+  персональное поле `like`. Для `addRoadEvent.php` в спецификации перечислены
+  только поля события, поэтому они принимаются в объекте `data` — так же, как
+  у остальных команд протокола.
+- **Авторизация.** Контроллер `ct = 0` доступен всегда, поэтому `login` не
+  проверяет `t`/`reg` (только `ct`), а `logout` идемпотентен. Пароли хранятся
+  как хеш `pbkdf2_sha256` (только stdlib), сессии — в `web_user_sessions`;
+  токен выдаётся `secrets.token_urlsafe` и не истекает автоматически.
+  `userId` отдаётся строкой, как в спецификации. Выданные токены пока не
+  проверяют остальные команды: они по-прежнему сверяют статический токен
+  контроллера из конфигурации. REST-варианты `POST /api/v1/auth/login`
+  (401 при ошибке) и `POST /api/v1/auth/logout` (204) публикуются для
+  доверенных клиентов.
+- **Анимация транспорта.** Записи хранятся в `vehicle_animations`; ключ `key`
+  назначает источник данных, поэтому автоинкремент отключён, а траектория
+  `animPoints` хранится JSON-массивом, как и прочие вложенные структуры.
+  Протокольный и REST-ответы имеют единую форму — объект
+  `{"maxkey": ..., "anims": [...]}` — чтобы клиент мог переиспользовать
+  `maxkey` как `curk` в следующем запросе. Поле `garageNum` добавлено отдельной
+  колонкой `garage_num`. REST-вариант использует белый список полей
+  сортировки и `take ≤ 1000`, как и остальные команды портала.
+- **Справочники и новости.** `getRegions.php`, `getStations.php`, `getTags.php`,
+  `getNews.php` и `getNewsById.php` обслуживаются контроллером транспортного
+  портала (`ct = 26`). Названия `adress` и `shortname` сохранены в ответах как
+  в спецификации (в моделях — `address`/`short_name`). Новость хранит тэги
+  через связь M2M (`news_tags`). `getNewsById.php` возвращает одиночный объект
+  (не массив), а REST-элемент отдаёт 404, если новости нет.
+- **Полное расписание.** `getStationSchedulesFull.php` хранит полезную нагрузку
+  в `station_schedules_full` JSON-колонкой, поскольку состав `points` и
+  `intervals` в спецификации не описан; отсутствие записи даёт пустое
+  представление `byIntervals`.
+- **Чтение дорожных событий.** `getRoadEvents.php` и `getRoadEventTypes.php`
+  добавлены вместе с таблицами-справочниками `road_event_types` и
+  `road_event_statuses`. Вложенные `type`/`status` объявлены в модели как
+  `viewonly`-связи по совпадению идентификаторов: тип и статус задаются
+  числами из ответов портала и не связаны внешними ключами.
 - **Токен в REST-эндпоинтах.** Клиент не передаёт `t`/`ct`/`reg`: сервер сам
   использует настроенного контроллера. Это уместно для доверенных
   first-party клиентов; внешняя аутентификация остаётся задачей deployment-слоя.
+- **Опросы.** Хранятся в `polls`, `poll_questions`, `poll_options` и
+  `poll_answers`. Колонка порядка называется `ord` (в ответе — `order`), чтобы
+  не конфликтовать с зарезервированным словом SQL. Состав ответов
+  `addPollAnswer.php` и `getPollStatisticsById.php` в документации не описан,
+  поэтому контракт восстановлен по клиенту: ответы — массив
+  `{questionId, optionId|ownAnswerText}`, повторный ответ по `wuid` даёт
+  `already answered`, собственные ответы агрегируются в статистике под
+  `optionId = 0`.
+- **Сведения о ТС.** Команда `getVehicleInfo.php` отсутствует в документации;
+  её контракт восстановлен по клиенту. В качестве источника используется
+  последняя по `key` запись `vehicle_animations` для `deviceCode` плюс
+  справочник `routes`; отсутствие ТС даёт `r = "ok"` без данных, а REST — 404.
+  Бренд/модель в локальной БД не хранятся, поэтому в ответе их нет.
+- **Капча.** `precaptchaRequest.php` работает без `t`/`ct`/`reg`: клиент
+  передаёт только `cd` и `tk`. На сервере капча не настроена, поэтому, как и
+  реальный портал, команда возвращает `precaptcha = true`.
+- **Осознанно не реализовано.** `buildRoute.php` — построение маршрута требует
+  графа дорог и внешнего роутинга; `getVirtualDisplayFrames.php` — кадры
+  виртуального табло (презентационный слой, состав не описан);
+  `translation.json` — статический ресурс локализации, а не команда протокола.
+  Справочники, новости и опросы из этого списка реализованы.
 - **`filter`/`sort`.** Реализован безопасный белый список полей и операторов;
   условия объединяются через `AND`.
 
