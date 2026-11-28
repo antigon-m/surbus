@@ -1,42 +1,40 @@
 import { ArrowRight, MapPin } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { MapNetwork } from "../transport/model";
 import { percent } from "./format";
 import { GroupChooser } from "./GroupChooser";
-import { summarize } from "./metrics";
-import type { Group, Trip } from "./model";
+import type { Group } from "./model";
+import type { AnalyticsReport } from "./report";
 
 export function Ranking({
-  trips,
+  ranking,
   network,
   onSelect,
 }: {
-  trips: Trip[];
+  ranking: AnalyticsReport["ranking"];
   network: MapNetwork;
   onSelect: (group: Group, id: number) => void;
 }) {
   const [group, setGroup] = useState<Group>("route");
-  const items =
-    group === "route"
-      ? network.routes.map(({ id, name, number }) => ({ id, name, number }))
-      : network.stops.map(({ id, name, label }) => ({
-          id,
-          name: label ?? name,
-          number: "",
-        }));
-  const grouped = new Map<number, Trip[]>();
-  for (const trip of trips) {
-    const bucket = grouped.get(trip[group]) ?? [];
-    bucket.push(trip);
-    grouped.set(trip[group], bucket);
-  }
-  const ranked = items
-    .flatMap((item) => {
-      const { score, rate } = summarize(grouped.get(item.id) ?? []);
-      return score === null ? [] : [{ ...item, score, rate }];
-    })
-    .sort((a, b) => a.score - b.score)
-    .slice(0, 5);
+  const ranked = useMemo(() => {
+    const items =
+      group === "route"
+        ? network.routes.map(({ id, name, number }) => ({ id, name, number }))
+        : network.stops.map(({ id, name, label }) => ({
+            id,
+            name: label ?? name,
+            number: "",
+          }));
+    return items
+      .flatMap((item) => {
+        const stats = ranking[group].get(item.id);
+        return !stats || stats.score === null
+          ? []
+          : [{ ...item, score: stats.score, rate: stats.rate }];
+      })
+      .sort((a, b) => a.score - b.score)
+      .slice(0, 5);
+  }, [group, network, ranking]);
 
   return (
     <section className="panel ranking" id="ranking">

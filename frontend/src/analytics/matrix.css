@@ -160,3 +160,8 @@
     flex-wrap: wrap;
   }
 }
+
+.matrix-pagination {
+  justify-content: flex-end;
+  padding: 8px 16px 0;
+}

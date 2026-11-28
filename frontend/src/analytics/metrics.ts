@@ -1,10 +1,10 @@
-import type { Group, Trip } from "./model";
+import type { Trip } from "./model";
 
 export const tolerance = 3;
 export const intervalTolerance = 5;
-const pairedGap = 5;
+export const pairedGap = 5;
 
-function punctualityRate(onTime: number, total: number) {
+export function punctualityRate(onTime: number, total: number) {
   return total ? Math.round((onTime / total) * 100) : null;
 }
 
@@ -56,70 +56,10 @@ export function summarize(trips: Trip[]) {
   };
 }
 
-export function intervalStats(trips: Trip[]) {
-  const groups = new Map<
-    string,
-    { plan: number; actual: number; id: string }[]
-  >();
-  const missing = new Set<string>();
-
-  for (const trip of trips) {
-    if (trip.status === "missing") missing.add(trip.runId);
-    if (trip.deviation === null) continue;
-    const key = `${trip.day}-${trip.route}-${trip.stop}`;
-    const arrivals = groups.get(key) ?? [];
-    arrivals.push({
-      plan: trip.plan,
-      actual: trip.plan + trip.deviation,
-      id: trip.runId,
-    });
-    groups.set(key, arrivals);
-  }
-
-  let samples = 0;
-  let within = 0;
-  const paired = new Set<string>();
-  for (const arrivals of groups.values()) {
-    arrivals.sort((a, b) => a.plan - b.plan);
-    for (let i = 1; i < arrivals.length; i++) {
-      const interval = Math.abs(arrivals[i].actual - arrivals[i - 1].actual);
-      const plannedInterval = arrivals[i].plan - arrivals[i - 1].plan;
-      samples++;
-      if (Math.abs(interval - plannedInterval) <= intervalTolerance) within++;
-      if (interval <= pairedGap) paired.add(arrivals[i].id);
-    }
-  }
-
-  return {
-    samples,
-    rate: samples ? Math.round((within / samples) * 100) : null,
-    paired: samples ? paired.size : null,
-    missing: trips.length ? missing.size : null,
-  };
-}
-
 export function heatLevel(rate: number | null) {
   if (rate === null) return "missing";
   if (rate < 65) return "critical";
   if (rate < 80) return "low";
   if (rate < 90) return "mid";
   return "high";
-}
-
-export function ratesBy(trips: Trip[], group: Group) {
-  const counts = new Map<number, { total: number; onTime: number }>();
-  for (const trip of trips) {
-    if (trip.status === "missing") continue;
-    const id = trip[group];
-    const count = counts.get(id) ?? { total: 0, onTime: 0 };
-    count.total++;
-    if (trip.status === "onTime") count.onTime++;
-    counts.set(id, count);
-  }
-  return new Map(
-    Array.from(counts, ([id, count]) => [
-      id,
-      punctualityRate(count.onTime, count.total),
-    ]),
-  );
 }

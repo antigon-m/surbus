@@ -4,13 +4,8 @@ import {
   ChevronDown,
   CircleAlert,
 } from "lucide-react";
-import {
-  intervalStats,
-  intervalTolerance,
-  summarize,
-  tolerance,
-} from "./metrics";
-import type { Trip } from "./model";
+import { intervalTolerance, pairedGap, tolerance } from "./metrics";
+import type { AnalyticsReport } from "./report";
 import { percent } from "./format";
 
 const decimal = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
@@ -19,10 +14,13 @@ function minutes(value: number | null) {
   return value === null ? "—" : `${value} мин`;
 }
 
-export function Diagnostics({ trips }: { trips: Trip[] }) {
-  const metrics = summarize(trips);
-  const intervals = intervalStats(trips);
-
+export function Diagnostics({
+  metrics,
+  intervals,
+}: {
+  metrics: AnalyticsReport["summary"];
+  intervals: AnalyticsReport["intervals"];
+}) {
   return (
     <section
       className="diagnostics"
@@ -46,8 +44,8 @@ export function Diagnostics({ trips }: { trips: Trip[] }) {
               Регулярность измеряется по последовательным фактическим прибытиям
               одного маршрута на одной остановке в пределах дня. Допуск к
               плановому интервалу составляет ±{intervalTolerance} мин. При
-              интервале до {intervalTolerance} мин включительно второй рейс
-              считается сдвоенным.
+              интервале до {pairedGap} мин включительно второй рейс считается
+              сдвоенным.
             </p>
             <p>
               P90 и P95 считаются среди опоздавших прибытий. Доли превышений

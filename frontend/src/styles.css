@@ -5,10 +5,3 @@
 @import "./map/directory.css";
 @import "./base.css";
 @import "./app/filters.css";
-@import "./analytics/panel.css";
-@import "./analytics/summary.css";
-@import "./analytics/trend.css";
-@import "./analytics/ranking.css";
-@import "./analytics/matrix.css";
-@import "./analytics/details.css";
-@import "./analytics/diagnostics.css";

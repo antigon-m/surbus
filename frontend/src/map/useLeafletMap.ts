@@ -8,9 +8,10 @@ export const cityBounds = L.latLngBounds(
   [61.279402, 73.448464],
 ).pad(0.13);
 
-const tileUrl = import.meta.env.DEV
-  ? "/map-tiles/{z}/{x}/{y}.png"
-  : "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const tileUrl =
+  import.meta.env.DEV || import.meta.env.VITE_PROXY_MAP_TILES === "1"
+    ? "/map-tiles/{z}/{x}/{y}.png"
+    : "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
 export function useLeafletMap(directory: RefObject<HTMLElement | null>) {
   const host = useRef<HTMLDivElement>(null);

@@ -1,7 +1,7 @@
 import { Activity, BusFront, Clock3, Target } from "lucide-react";
 import { percent } from "./format";
-import { summarize, tolerance } from "./metrics";
-import type { Trip } from "./model";
+import { tolerance } from "./metrics";
+import type { AnalyticsReport } from "./report";
 
 const decimal = new Intl.NumberFormat("ru-RU", {
   maximumFractionDigits: 1,
@@ -9,8 +9,11 @@ const decimal = new Intl.NumberFormat("ru-RU", {
 });
 const integer = new Intl.NumberFormat("ru-RU");
 
-export function SummaryCards({ trips }: { trips: Trip[] }) {
-  const metrics = summarize(trips);
+export function SummaryCards({
+  metrics,
+}: {
+  metrics: AnalyticsReport["summary"];
+}) {
   const cards = [
     {
       label: "В пределах графика",

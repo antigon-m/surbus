@@ -1,5 +1,6 @@
 import react from "@vitejs/plugin-react";
 import { defineConfig, loadEnv } from "vite";
+import { compressStaticAssets } from "./vite/compressStaticAssets.js";
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "SURBUS_");
@@ -37,8 +38,8 @@ export default defineConfig(({ mode }) => {
   };
 
   return {
-    plugins: [react()],
+    plugins: [react(), compressStaticAssets()],
     server: { proxy: { ...apiProxy, ...tileProxy } },
-    preview: { proxy: apiProxy },
+    preview: { proxy: { ...apiProxy, ...tileProxy } },
   };
 });

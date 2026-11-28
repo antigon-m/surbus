@@ -1,5 +1,5 @@
-import { BusFront, ChevronRight, MapPin, X } from "lucide-react";
-import type { CSSProperties, Ref } from "react";
+import { BusFront, ChevronLeft, ChevronRight, MapPin, X } from "lucide-react";
+import { useState, type CSSProperties, type Ref } from "react";
 import { percent } from "../analytics/format";
 import { heatLevel } from "../analytics/metrics";
 import type { Group } from "../analytics/model";
@@ -49,6 +49,15 @@ export function MapDirectory({
   onClearStop: () => void;
   onCloseDirectory: () => void;
 }) {
+  const [page, setPage] = useState(0);
+  const stopsPerPage = 48;
+  const pages = Math.max(1, Math.ceil(visibleStops.length / stopsPerPage));
+  const activePage = Math.min(page, pages - 1);
+  const stopsOnPage = visibleStops.slice(
+    activePage * stopsPerPage,
+    (activePage + 1) * stopsPerPage,
+  );
+
   return (
     <aside
       className="floating-panel map-directory"
@@ -76,7 +85,10 @@ export function MapDirectory({
           </button>
           <button
             aria-pressed={mode === "stop"}
-            onClick={() => onDirectoryMode("stop")}
+            onClick={() => {
+              setPage(0);
+              onDirectoryMode("stop");
+            }}
           >
             <MapPin size={17} /> Остановки
           </button>
@@ -171,7 +183,7 @@ export function MapDirectory({
         </ul>
       ) : (
         <ul className="map-directory-list">
-          {visibleStops.map((stop) => {
+          {stopsOnPage.map((stop) => {
             const serving = routes.filter((route) =>
               route.stopIds?.includes(stop.id),
             );
@@ -207,6 +219,35 @@ export function MapDirectory({
             );
           })}
         </ul>
+      )}
+      {mode === "stop" && pages > 1 && (
+        <div className="map-directory-pages" aria-label="Страницы остановок">
+          <button
+            className="map-icon-button"
+            aria-label="Предыдущая страница остановок"
+            disabled={activePage === 0}
+            onClick={(event) => {
+              setPage(activePage - 1);
+              event.currentTarget.closest("aside")?.scrollTo({ top: 0 });
+            }}
+          >
+            <ChevronLeft size={15} />
+          </button>
+          <span aria-live="polite">
+            {activePage + 1} из {pages}
+          </span>
+          <button
+            className="map-icon-button"
+            aria-label="Следующая страница остановок"
+            disabled={activePage + 1 === pages}
+            onClick={(event) => {
+              setPage(activePage + 1);
+              event.currentTarget.closest("aside")?.scrollTo({ top: 0 });
+            }}
+          >
+            <ChevronRight size={15} />
+          </button>
+        </div>
       )}
       {mode === "route" && visibleRoutes.length === 0 && (
         <p className="map-directory-footer">Список маршрутов пуст.</p>

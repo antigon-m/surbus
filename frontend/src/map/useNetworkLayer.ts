@@ -39,121 +39,151 @@ export function useNetworkLayer({
   drawAll: boolean;
 }) {
   useEffect(() => {
-    const instance = map.current;
+    const currentMap = map.current;
     const layer = network.current;
-    if (!instance || !layer) return;
-    const draw = () => {
-      layer.clearLayers();
+    if (!currentMap || !layer) return;
+    const instance = currentMap;
+    layer.clearLayers();
+    const routeLayer = L.layerGroup().addTo(layer);
+    const directionLayer = L.layerGroup().addTo(layer);
+    const stationLayer = L.layerGroup().addTo(layer);
 
-      const ordered = selectedRoute
-        ? [...routes.filter(({ id }) => id !== selectedRoute.id), selectedRoute]
-        : routes;
-      for (const route of ordered) {
-        const active = selectedRoute?.id === route.id;
-        const directions =
-          active && selectedDirection ? [selectedDirection] : route.directions;
-        const paths = directions
-          .map(({ path }) => path)
-          .filter((path) => path.length > 1);
-        const routeColor = route.color;
-        if (!paths.length || (!drawAll && route.id !== selectedRoute?.id))
-          continue;
-        const anchor = route.label ?? paths[0][Math.floor(paths[0].length / 2)];
-        const rate = routeRates.get(route.id) ?? null;
-        const color =
-          displayLayer === "route"
-            ? heatTones[heatLevel(rate)].color
-            : routeColor;
-        const muted =
-          Boolean(selectedRoute && !active) ||
-          Boolean(
-            selectedStop &&
-            route.stopIds &&
-            !route.stopIds.includes(selectedStop.id),
-          );
-        const separateLines =
-          active && displayLayer !== "stop" && paths.length > 1;
-        const projected =
-          active && displayLayer !== "stop"
-            ? paths.map((path) =>
-                projectDirection(instance, path, separateLines ? 4 : 0),
-              )
-            : [];
-        const lines = projected.length
-          ? projected.map(({ line }) => line)
-          : paths;
-        const width = separateLines
-          ? 4
-          : displayLayer === "route"
-            ? active
-              ? 9
-              : 7
-            : active
-              ? 6
-              : 4;
-        L.polyline(lines, {
-          color: "#fff",
-          weight: width + 3,
-          opacity: muted || displayLayer === "stop" ? 0.28 : 0.95,
+    function drawRoute(route: MapRoute, target: L.LayerGroup) {
+      const active = selectedRoute?.id === route.id;
+      const directions =
+        active && selectedDirection ? [selectedDirection] : route.directions;
+      const paths = directions
+        .map(({ path }) => path)
+        .filter((path) => path.length > 1);
+      const routeColor = route.color;
+      if (!paths.length || (!drawAll && route.id !== selectedRoute?.id)) return;
+      const anchor = route.label ?? paths[0][Math.floor(paths[0].length / 2)];
+      const rate = routeRates.get(route.id) ?? null;
+      const color =
+        displayLayer === "route"
+          ? heatTones[heatLevel(rate)].color
+          : routeColor;
+      const muted =
+        Boolean(selectedRoute && !active) ||
+        Boolean(
+          selectedStop &&
+          route.stopIds &&
+          !route.stopIds.includes(selectedStop.id),
+        );
+      const separateLines =
+        active && displayLayer !== "stop" && paths.length > 1;
+      const projected =
+        active && displayLayer !== "stop"
+          ? paths.map((path) =>
+              projectDirection(instance, path, separateLines ? 4 : 0),
+            )
+          : [];
+      const lines = projected.length
+        ? projected.map(({ line }) => line)
+        : paths;
+      const width = separateLines
+        ? 4
+        : displayLayer === "route"
+          ? active
+            ? 9
+            : 7
+          : active
+            ? 6
+            : 4;
+      L.polyline(lines, {
+        color: "#fff",
+        weight: width + 3,
+        opacity: muted || displayLayer === "stop" ? 0.28 : 0.95,
+        interactive: false,
+      }).addTo(target);
+      L.polyline(lines, {
+        color,
+        weight: width,
+        opacity: muted ? 0.25 : displayLayer === "stop" ? 0.3 : 0.94,
+        dashArray:
+          displayLayer === "route" && rate === null ? "4 7" : undefined,
+        bubblingMouseEvents: false,
+        className: "route-line",
+      })
+        .on("click", () => onSelect("route", String(route.id)))
+        .addTo(target);
+      for (const { position, angle } of projected.flatMap(
+        ({ arrows }) => arrows,
+      )) {
+        const arrow = document.createElement("span");
+        arrow.style.setProperty("--direction-color", color);
+        arrow.style.rotate = `${angle}deg`;
+        L.marker(position, {
+          icon: L.divIcon({
+            className: "route-direction-arrow",
+            html: arrow,
+            iconSize: [14, 14],
+            iconAnchor: [7, 7],
+          }),
           interactive: false,
-        }).addTo(layer);
-        L.polyline(lines, {
-          color,
-          weight: width,
-          opacity: muted ? 0.25 : displayLayer === "stop" ? 0.3 : 0.94,
-          dashArray:
-            displayLayer === "route" && rate === null ? "4 7" : undefined,
-          bubblingMouseEvents: false,
-          className: "route-line",
-        })
-          .on("click", () => onSelect("route", String(route.id)))
-          .addTo(layer);
-        for (const { position, angle } of projected.flatMap(
-          ({ arrows }) => arrows,
-        )) {
-          const arrow = document.createElement("span");
-          arrow.style.setProperty("--direction-color", color);
-          arrow.style.rotate = `${angle}deg`;
-          L.marker(position, {
-            icon: L.divIcon({
-              className: "route-direction-arrow",
-              html: arrow,
-              iconSize: [14, 14],
-              iconAnchor: [7, 7],
-            }),
-            interactive: false,
-            keyboard: false,
-            zIndexOffset: -200,
-          }).addTo(layer);
-        }
-        if (!muted && displayLayer !== "stop") {
-          const badge = document.createElement("span");
-          badge.textContent =
-            displayLayer === "route"
-              ? `№${route.number} · ${percent(rate)}`
-              : route.number;
-          badge.style.setProperty("--route-color", color);
-          L.marker(anchor, {
-            icon: L.divIcon({
-              className: "route-label",
-              html: badge,
-              iconSize: displayLayer === "route" ? [66, 22] : [22, 20],
-              iconAnchor: displayLayer === "route" ? [33, 11] : [11, 10],
-            }),
-            interactive: false,
-            keyboard: false,
-            zIndexOffset: -100,
-          }).addTo(layer);
-        }
+          keyboard: false,
+          zIndexOffset: -200,
+        }).addTo(target);
+      }
+      if (!muted && displayLayer !== "stop") {
+        const badge = document.createElement("span");
+        badge.textContent =
+          displayLayer === "route"
+            ? `№${route.number} · ${percent(rate)}`
+            : route.number;
+        badge.style.setProperty("--route-color", color);
+        L.marker(anchor, {
+          icon: L.divIcon({
+            className: "route-label",
+            html: badge,
+            iconSize: displayLayer === "route" ? [66, 22] : [22, 20],
+            iconAnchor: displayLayer === "route" ? [33, 11] : [11, 10],
+          }),
+          interactive: false,
+          keyboard: false,
+          zIndexOffset: -100,
+        }).addTo(target);
+      }
+    }
+
+    const refreshDirection = () => {
+      if (!selectedRoute) return;
+      directionLayer.clearLayers();
+      drawRoute(selectedRoute, directionLayer);
+    };
+    if (drawAll) {
+      for (const route of routes) {
+        if (route.id !== selectedRoute?.id) drawRoute({ ...route }, routeLayer);
+      }
+    }
+
+    let zoom = NaN;
+    let lastVisible = "";
+    let grouped: ReturnType<typeof groupStops>;
+    let platforms: ReturnType<typeof separateStopPlatforms>;
+    const refreshStops = () => {
+      const nextZoom = instance.getZoom();
+      if (zoom !== nextZoom) {
+        zoom = nextZoom;
+        grouped = groupStops(instance, visibleStops, selectedStop?.id);
+        platforms = separateStopPlatforms(instance, grouped.singles, 29);
+        lastVisible = "";
       }
 
-      const { singles, clusters } = groupStops(
-        instance,
-        visibleStops,
-        selectedStop?.id,
+      const bounds = instance.getBounds().pad(0.2);
+      const shownStops = grouped.singles.filter(
+        (stop) =>
+          stop.id === selectedStop?.id ||
+          bounds.contains(platforms.get(stop.id) ?? stop.position),
       );
-      const platforms = separateStopPlatforms(instance, singles, 29);
-      for (const stop of singles) {
+      const shownClusters = grouped.clusters.filter(({ position }) =>
+        bounds.contains(position),
+      );
+      const signature = `${shownStops.map(({ id }) => id).join(",")}:${shownClusters.map(({ stops }) => stops[0].id).join(",")}`;
+      if (signature === lastVisible) return;
+      lastVisible = signature;
+      stationLayer.clearLayers();
+      for (const stop of shownStops) {
         const position = platforms.get(stop.id);
         const muted = Boolean(selectedStop && selectedStop.id !== stop.id);
         if (position) {
@@ -163,7 +193,7 @@ export function useNetworkLayer({
             opacity: muted ? 0.28 : 0.75,
             interactive: false,
             className: "stop-platform-connector",
-          }).addTo(layer);
+          }).addTo(stationLayer);
         }
         stopMarker(
           stop,
@@ -175,18 +205,23 @@ export function useNetworkLayer({
           position,
         )
           .on("click", () => onSelect("stop", String(stop.id)))
-          .addTo(layer);
+          .addTo(stationLayer);
       }
-      for (const cluster of clusters) {
+      for (const cluster of shownClusters) {
         stopClusterMarker(instance, cluster, Boolean(selectedStop)).addTo(
-          layer,
+          stationLayer,
         );
       }
     };
-    draw();
-    instance.on("zoomend", draw);
+
+    refreshDirection();
+    refreshStops();
+    if (selectedRoute && displayLayer !== "stop")
+      instance.on("zoomend", refreshDirection);
+    instance.on("moveend", refreshStops);
     return () => {
-      instance.off("zoomend", draw);
+      instance.off("zoomend", refreshDirection);
+      instance.off("moveend", refreshStops);
     };
   }, [
     map,

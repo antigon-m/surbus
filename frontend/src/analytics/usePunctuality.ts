@@ -1,134 +1,55 @@
 import { useMemo } from "react";
-import { months, type DemoMonth } from "../demo/months";
-import { makeNetworkTrips } from "../demo/trips";
+import { months } from "../demo/months";
 import type { MapRoute } from "../transport/model";
-import { dateLabel, dayDate, dayParts, monthDays } from "./calendar";
-import { summarize } from "./metrics";
-import type { Trip } from "./model";
-
-function matchesDay(month: string, day: number, dayType: string) {
-  if (!dayType) return true;
-  const weekday = dayDate(month, day).getUTCDay();
-  const weekend = weekday === 0 || weekday === 6;
-  return dayType === "weekends" ? weekend : !weekend;
-}
-
-function filterPeriod(
-  trips: Trip[],
-  month: DemoMonth,
-  dayType: string,
-  partId: string,
-) {
-  if (!dayType && !partId) return trips;
-  const part = dayParts.find(({ id }) => id === partId);
-  const days = new Set(
-    monthDays(month.id).filter((day) => matchesDay(month.id, day, dayType)),
-  );
-  return trips.filter(
-    ({ day, plan }) =>
-      days.has(day) &&
-      (!part || (plan >= part.start * 60 && plan < part.end * 60)),
-  );
-}
-
-function filterScope(trips: Trip[], routeId: string, stopId: string) {
-  if (!routeId && !stopId) return trips;
-  const route = Number(routeId);
-  const stop = Number(stopId);
-  return trips.filter(
-    (trip) =>
-      (!routeId || trip.route === route) && (!stopId || trip.stop === stop),
-  );
-}
-
-const noTrips: Trip[] = [];
+import { dateLabel, dayParts } from "./calendar";
+import { mapRates, noMapRates } from "./mapRates";
+import { periodDays, tripFilter, type Period } from "./period";
 
 export function usePunctuality({
   mapRoutes,
-  showStatistics,
-  showTrend,
+  showHeat,
   statsLoading,
   monthId,
   dayType,
   partId,
   routeId,
   stopId,
-}: {
+}: Period & {
   mapRoutes: MapRoute[];
-  showStatistics: boolean;
-  showTrend: boolean;
+  showHeat: boolean;
   statsLoading: boolean;
   monthId: string;
-  dayType: string;
-  partId: string;
   routeId: string;
   stopId: string;
 }) {
-  const days = monthDays(monthId).filter((day) =>
-    matchesDay(monthId, day, dayType),
-  );
+  const days = useMemo(() => periodDays(monthId, dayType), [monthId, dayType]);
   const monthLabel = dateLabel(monthId, 1, {
     month: "long",
     year: "numeric",
   }).replace(/\sг\.$/, "");
-  const hourRange = dayParts.find(({ id }) => id === partId) ?? {
-    start: 6,
-    end: 24,
-  };
-  const hasStatistics = showStatistics && !statsLoading;
-  const networkTrips = useMemo(() => {
-    if (!hasStatistics) return noTrips;
+  const part = dayParts.find(({ id }) => id === partId);
+  const hourRange = part ?? { start: 6, end: 24 };
+  const hasStatistics = showHeat && !statsLoading;
+  const rates = useMemo(() => {
+    if (!hasStatistics) return noMapRates;
     const index = months.findIndex(({ id }) => id === monthId);
-    if (index < 0) return noTrips;
-    return filterPeriod(
-      makeNetworkTrips(months[index], index, mapRoutes),
+    if (index < 0) return noMapRates;
+    return mapRates(
       months[index],
-      dayType,
-      partId,
+      index,
+      mapRoutes,
+      tripFilter(monthId, { dayType, partId }, routeId, stopId),
     );
-  }, [hasStatistics, monthId, mapRoutes, dayType, partId]);
-  const trips = useMemo(
-    () => filterScope(networkTrips, routeId, stopId),
-    [networkTrips, routeId, stopId],
-  );
-  const monthData = useMemo(() => {
-    if (!hasStatistics || !showTrend) return [];
-    const scopedRoutes = mapRoutes.filter(
-      ({ id, stopIds }) =>
-        (!routeId || id === Number(routeId)) &&
-        (!stopId || stopIds?.includes(Number(stopId))),
-    );
-    return months.map((month, index) => {
-      const monthTrips = filterScope(
-        filterPeriod(
-          makeNetworkTrips(month, index, scopedRoutes),
-          month,
-          dayType,
-          partId,
-        ),
-        routeId,
-        stopId,
-      );
-      return { ...month, rate: summarize(monthTrips).rate };
-    });
-  }, [hasStatistics, showTrend, mapRoutes, routeId, stopId, dayType, partId]);
+  }, [hasStatistics, monthId, mapRoutes, dayType, partId, routeId, stopId]);
   const periodLabel = [
     monthLabel,
     dayType === "weekdays" ? "будни" : dayType === "weekends" ? "выходные" : "",
-    partId ? dayParts.find(({ id }) => id === partId)?.label : "",
+    part?.label,
   ]
     .filter(Boolean)
     .join(" · ");
 
-  return {
-    days,
-    hourRange,
-    monthData,
-    trips,
-    networkTrips,
-    periodLabel,
-    hasStatistics,
-  };
+  return { days, hourRange, periodLabel, hasStatistics, ...rates };
 }
 
 export type PunctualityData = ReturnType<typeof usePunctuality>;

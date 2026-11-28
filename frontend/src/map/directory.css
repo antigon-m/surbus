@@ -150,3 +150,17 @@
     max-height: min(41dvh, 365px);
   }
 }
+
+.map-directory-pages {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px 12px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.map-directory-pages button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

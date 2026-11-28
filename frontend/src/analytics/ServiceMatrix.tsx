@@ -3,9 +3,11 @@ import { useState, type Ref } from "react";
 import type { MapNetwork } from "../transport/model";
 import { GroupChooser } from "./GroupChooser";
 import { dateLabel, monthDays } from "./calendar";
-import { heatLevel, summarize, tolerance } from "./metrics";
+import { heatLevel, tolerance } from "./metrics";
 import { percent } from "./format";
 import type { Group, Trip, TripSelection } from "./model";
+import { cellKey } from "./period";
+import type { AnalyticsReport } from "./report";
 
 const legend = [
   ["critical", "<65%"],
@@ -14,9 +16,12 @@ const legend = [
   ["high", "90–100%"],
   ["missing", "Нет данных"],
 ];
+const rowsPerPage = 32;
+
 export function Matrix({
   containerRef,
-  trips,
+  report,
+  getTrips,
   network,
   month,
   days,
@@ -27,7 +32,8 @@ export function Matrix({
   onSelect,
 }: {
   containerRef: Ref<HTMLElement>;
-  trips: Trip[];
+  report: AnalyticsReport;
+  getTrips: (group: Group, id: number, day: number) => Trip[];
   network: MapNetwork;
   month: string;
   days: number[];
@@ -38,19 +44,11 @@ export function Matrix({
   onSelect: (selection: TripSelection) => void;
 }) {
   const [week, setWeek] = useState(0);
+  const [page, setPage] = useState(0);
   const weeks = Math.ceil(monthDays(month).length / 7);
   const visibleDays = days.filter(
     (day) => day > week * 7 && day <= (week + 1) * 7,
   );
-  const cells = new Map<string, Trip[]>();
-  const included = new Set<number>();
-  for (const trip of trips) {
-    included.add(trip[mode]);
-    const key = `${trip.day}:${trip[mode]}`;
-    const bucket = cells.get(key) ?? [];
-    bucket.push(trip);
-    cells.set(key, bucket);
-  }
   const rows = (
     mode === "route"
       ? network.routes
@@ -63,7 +61,17 @@ export function Matrix({
             name: label ?? name,
             number: "",
           }))
-  ).filter(({ id }) => included.has(id));
+  ).filter(({ id }) => report.ranking[mode].has(id));
+  const pages = Math.max(1, Math.ceil(rows.length / rowsPerPage));
+  const activePage = Math.min(page, pages - 1);
+  const pageRows = rows.slice(
+    activePage * rowsPerPage,
+    (activePage + 1) * rowsPerPage,
+  );
+  const cellDates = visibleDays.map((day) => ({
+    day,
+    date: dateLabel(month, day, { day: "numeric", month: "long" }),
+  }));
 
   return (
     <section className="panel matrix" id="matrix" ref={containerRef}>
@@ -75,7 +83,10 @@ export function Matrix({
         <GroupChooser
           label="Группировка матрицы"
           value={mode}
-          onChange={onModeChange}
+          onChange={(group) => {
+            setPage(0);
+            onModeChange(group);
+          }}
         />
       </div>
       <div className="matrix-toolbar">
@@ -128,7 +139,7 @@ export function Matrix({
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {pageRows.map((row) => (
                 <tr key={row.id}>
                   <th scope="row">
                     <span className="matrix-row-name">
@@ -138,13 +149,10 @@ export function Matrix({
                       {row.name}
                     </span>
                   </th>
-                  {visibleDays.map((day) => {
-                    const cellTrips = cells.get(`${day}:${row.id}`) ?? [];
-                    const { rate, count } = summarize(cellTrips);
-                    const date = dateLabel(month, day, {
-                      day: "numeric",
-                      month: "long",
-                    });
+                  {cellDates.map(({ day, date }) => {
+                    const cell = report.cells[mode].get(cellKey(day, row.id));
+                    const rate = cell?.rate ?? null;
+                    const count = cell?.count ?? 0;
                     const heading =
                       mode === "route" && row.name !== `Маршрут №${row.number}`
                         ? `Маршрут №${row.number} · ${row.name}`
@@ -157,7 +165,11 @@ export function Matrix({
                           title={description}
                           aria-label={description}
                           onClick={() =>
-                            onSelect({ heading, date, trips: cellTrips })
+                            onSelect({
+                              heading,
+                              date,
+                              trips: getTrips(mode, row.id, day),
+                            })
                           }
                         >
                           {percent(rate)}
@@ -174,6 +186,40 @@ export function Matrix({
         <p className="empty-panel">
           В этой части месяца нет дней выбранного типа.
         </p>
+      )}
+      {pages > 1 && visibleDays.length > 0 && (
+        <div
+          className="matrix-pagination week-selector"
+          aria-label="Страницы матрицы"
+        >
+          <button
+            aria-label="Предыдущая страница"
+            disabled={activePage === 0}
+            onClick={(event) => {
+              setPage(activePage - 1);
+              event.currentTarget
+                .closest("section")
+                ?.scrollIntoView({ block: "start" });
+            }}
+          >
+            <ChevronLeft size={16} />
+          </button>
+          <span aria-live="polite">
+            {activePage + 1} из {pages}
+          </span>
+          <button
+            aria-label="Следующая страница"
+            disabled={activePage + 1 === pages}
+            onClick={(event) => {
+              setPage(activePage + 1);
+              event.currentTarget
+                .closest("section")
+                ?.scrollIntoView({ block: "start" });
+            }}
+          >
+            <ChevronRight size={16} />
+          </button>
+        </div>
       )}
       <div className="matrix-legend">
         <span>В графике</span>

@@ -78,36 +78,42 @@ export function useTransportNetwork(
       .map(({ id }) => id)
       .filter((id) => !cache.current[id]);
 
-    async function loadBatch() {
-      for (let start = 0; start < ids.length && !signal.aborted; start += 5) {
-        const results = await Promise.all(
-          ids.slice(start, start + 5).map(async (id) => {
-            try {
-              const data = await getRoute(
-                id,
-                AbortSignal.any([signal, AbortSignal.timeout(12000)]),
-              );
-              return [id, { data }] as const;
-            } catch (error) {
-              return [
-                id,
-                {
-                  error:
-                    error instanceof Error
-                      ? error.message
-                      : "Ошибка соединения",
-                },
-              ] as const;
-            }
-          }),
-        );
+    let index = 0;
+    let updateTimer: number | undefined;
+    function publish() {
+      window.clearTimeout(updateTimer);
+      updateTimer = undefined;
+      if (!signal.aborted) setDetails(cache.current);
+    }
+
+    async function loadNext() {
+      while (!signal.aborted && index < ids.length) {
+        const id = ids[index++];
+        let result: Result<RouteGeometry>;
+        try {
+          const data = await getRoute(
+            id,
+            AbortSignal.any([signal, AbortSignal.timeout(12000)]),
+          );
+          result = { data };
+        } catch (error) {
+          result = {
+            error: error instanceof Error ? error.message : "Ошибка соединения",
+          };
+        }
         if (signal.aborted) return;
-        cache.current = { ...cache.current, ...Object.fromEntries(results) };
-        setDetails(cache.current);
+        cache.current = { ...cache.current, [id]: result };
+        updateTimer ??= window.setTimeout(publish, 45);
       }
     }
-    void loadBatch();
-    return () => controller.abort();
+
+    void Promise.all(
+      Array.from({ length: Math.min(5, ids.length) }, loadNext),
+    ).then(publish);
+    return () => {
+      controller.abort();
+      window.clearTimeout(updateTimer);
+    };
   }, [enabled, routeList, requestedRoute, loadAll, detailAttempt]);
 
   const network = useMemo(

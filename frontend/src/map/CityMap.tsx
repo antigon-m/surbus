@@ -1,8 +1,8 @@
 import { LocateFixed, Minus, Plus } from "lucide-react";
 import { useMemo, useRef } from "react";
 import L from "leaflet";
-import { ratesBy, tolerance } from "../analytics/metrics";
-import type { Group, Trip } from "../analytics/model";
+import { tolerance } from "../analytics/metrics";
+import type { Group } from "../analytics/model";
 import type { DemoFleet } from "../demo/vehicleSimulation";
 import type {
   MapNetwork,
@@ -31,7 +31,8 @@ interface CityMapProps {
   selectedDirection?: RouteDirection;
   onDirection: (id: string) => void;
   stopId: string;
-  trips: Trip[];
+  routeRates: ReadonlyMap<number, number | null>;
+  stopRates: ReadonlyMap<number, number | null>;
   layer: MapLayer;
   periodLabel: string;
   showDirectory: boolean;
@@ -56,7 +57,8 @@ export function CityMap({
   selectedDirection,
   onDirection,
   stopId,
-  trips,
+  routeRates,
+  stopRates,
   layer: displayLayer,
   periodLabel,
   showDirectory,
@@ -97,24 +99,6 @@ export function CityMap({
   const routeColors = useMemo(
     () => new Map(routes.map(({ number, color }) => [number, color])),
     [routes],
-  );
-  const routeRates = useMemo(
-    () =>
-      ratesBy(
-        stopId ? trips.filter((trip) => trip.stop === Number(stopId)) : trips,
-        "route",
-      ),
-    [trips, stopId],
-  );
-  const stopRates = useMemo(
-    () =>
-      ratesBy(
-        routeId
-          ? trips.filter((trip) => trip.route === Number(routeId))
-          : trips,
-        "stop",
-      ),
-    [trips, routeId],
   );
   const overviewBounds = useMemo(() => {
     if (!frameAll) return cityBounds;

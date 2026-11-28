@@ -1,7 +1,6 @@
 import { Snowflake, Thermometer } from "lucide-react";
 import { useState } from "react";
-import { summarize } from "./metrics";
-import type { Trip } from "./model";
+import type { AnalyticsReport } from "./report";
 import { percent } from "./format";
 
 export interface MonthPoint {
@@ -15,13 +14,13 @@ export interface MonthPoint {
 export function Trend({
   points,
   monthId,
-  hourlyTrips,
+  hours,
   hourRange,
   onMonth,
 }: {
   points: MonthPoint[];
   monthId: string;
-  hourlyTrips: Trip[];
+  hours: AnalyticsReport["hours"];
   hourRange: { start: number; end: number };
   onMonth: (id: string) => void;
 }) {
@@ -31,13 +30,10 @@ export function Trend({
   const chartPoints = byHour
     ? Array.from({ length: hourRange.end - hourRange.start }, (_, index) => {
         const hour = hourRange.start + index;
-        const { rate } = summarize(
-          hourlyTrips.filter((trip) => Math.floor(trip.plan / 60) === hour),
-        );
         return {
           id: String(hour),
           label: `${String(hour).padStart(2, "0")}:00`,
-          rate,
+          rate: hours.get(hour)?.rate ?? null,
         };
       })
     : points;

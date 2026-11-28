@@ -1,7 +1,5 @@
-import { useCallback, useMemo, useState } from "react";
-import { AnalyticsPanel } from "../analytics/AnalyticsPanel";
+import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import type { Group, TripSelection } from "../analytics/model";
-import { TripDetails } from "../analytics/TripDetails";
 import { usePunctuality } from "../analytics/usePunctuality";
 import { defaultMonthId } from "../demo/months";
 import { useDemoNetwork } from "../demo/useDemoNetwork";
@@ -14,6 +12,17 @@ import { ApiStatus } from "./ApiStatus";
 import { MapFilters } from "./MapFilters";
 import { MapToolbar } from "./MapToolbar";
 import { VehicleStatus } from "./VehicleStatus";
+
+const AnalyticsPanel = lazy(() =>
+  import("../analytics/AnalyticsPanel").then(({ AnalyticsPanel }) => ({
+    default: AnalyticsPanel,
+  })),
+);
+const TripDetails = lazy(() =>
+  import("../analytics/TripDetails").then(({ TripDetails }) => ({
+    default: TripDetails,
+  })),
+);
 
 export function App() {
   const [demo, setDemo] = useState(false);
@@ -48,8 +57,13 @@ function TransportMap({
     window.matchMedia("(min-width: 860px)").matches ? "objects" : null,
   );
   const [selection, setSelection] = useState<TripSelection | null>(null);
-  const showStatistics = layer !== "scheme" || panel === "analytics";
-  const api = useTransportNetwork(!demo, routeId, showAll || showStatistics);
+  const showHeat = layer !== "scheme";
+  const showStatistics = showHeat || panel === "analytics";
+  const api = useTransportNetwork(
+    !demo,
+    routeId,
+    showAll || (showStatistics && !routeId),
+  );
   const live = useLiveVehicles(!demo && showVehicles);
   const demoSource = useDemoNetwork(demo);
   const mapNetwork = demo ? demoSource.network : api.network;
@@ -81,7 +95,10 @@ function TransportMap({
     : live.vehicles;
   const statsLoading = demo
     ? demoSource.loading
-    : !api.routes || !api.stations || api.pending > 0;
+    : !api.routes ||
+      !api.stations ||
+      api.pending > 0 ||
+      Boolean(routeId && !api.selectedDetails && !api.routes.error);
   const availableStopIds = selectedDirection?.stopIds ?? selectedRoute?.stopIds;
   const availableStops = availableStopIds
     ? mapNetwork.stops.filter((stop) => availableStopIds.includes(stop.id))
@@ -89,8 +106,7 @@ function TransportMap({
 
   const analytics = usePunctuality({
     mapRoutes,
-    showStatistics,
-    showTrend: panel === "analytics",
+    showHeat,
     statsLoading,
     monthId,
     dayType,
@@ -193,7 +209,8 @@ function TransportMap({
         selectedDirection={selectedDirection}
         onDirection={selectDirection}
         stopId={stopId}
-        trips={analytics.networkTrips}
+        routeRates={analytics.routeRates}
+        stopRates={analytics.stopRates}
         layer={layer}
         periodLabel={analytics.periodLabel}
         showDirectory={panel === "objects"}
@@ -258,29 +275,41 @@ function TransportMap({
         />
       )}
       {panel === "analytics" && (
-        <AnalyticsPanel
-          analytics={analytics}
-          scope={scope}
-          statsLoading={statsLoading}
-          incomplete={api.failed > 0}
-          network={mapNetwork}
-          monthId={monthId}
-          matrixMode={matrixMode}
-          routeId={routeId}
-          stopId={stopId}
-          onClose={closePanel}
-          onMonth={setMonth}
-          onRankedItem={openRankedItem}
-          onMatrixMode={setMatrixMode}
-          onSelect={setSelection}
-        />
+        <Suspense
+          fallback={
+            <p className="api-status" role="status">
+              Открываем аналитику…
+            </p>
+          }
+        >
+          <AnalyticsPanel
+            analytics={analytics}
+            scope={scope}
+            statsLoading={statsLoading}
+            incomplete={api.failed > 0 || Boolean(api.selectedDetails?.error)}
+            network={mapNetwork}
+            monthId={monthId}
+            matrixMode={matrixMode}
+            routeId={routeId}
+            stopId={stopId}
+            onClose={closePanel}
+            onMonth={setMonth}
+            dayType={dayType}
+            partId={partId}
+            onRankedItem={openRankedItem}
+            onMatrixMode={setMatrixMode}
+            onSelect={setSelection}
+          />
+        </Suspense>
       )}
       {selection && (
-        <TripDetails
-          network={mapNetwork}
-          selection={selection}
-          onClose={() => setSelection(null)}
-        />
+        <Suspense fallback={null}>
+          <TripDetails
+            network={mapNetwork}
+            selection={selection}
+            onClose={() => setSelection(null)}
+          />
+        </Suspense>
       )}
     </main>
   );
