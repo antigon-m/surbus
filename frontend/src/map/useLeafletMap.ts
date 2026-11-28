@@ -8,6 +8,10 @@ export const cityBounds = L.latLngBounds(
   demoNetwork.routes.flatMap(({ paths }) => paths.flat()),
 ).pad(0.13);
 
+const tileUrl = import.meta.env.DEV
+  ? "/map-tiles/{z}/{x}/{y}.png"
+  : "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+
 export function useLeafletMap(directory: RefObject<HTMLElement | null>) {
   const host = useRef<HTMLDivElement>(null);
   const map = useRef<L.Map>(null);
@@ -24,15 +28,12 @@ export function useLeafletMap(directory: RefObject<HTMLElement | null>) {
       fadeAnimation: false,
     });
     instance.attributionControl.setPrefix(false);
-    const tiles = L.tileLayer(
-      "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-      {
-        attribution:
-          '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>',
-        className: "city-basemap-layer",
-        maxZoom: 16,
-      },
-    );
+    const tiles = L.tileLayer(tileUrl, {
+      attribution:
+        '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>',
+      className: "city-basemap-layer",
+      maxZoom: 16,
+    });
     let loadedTiles = 0;
     tiles.on("loading", () => {
       loadedTiles = 0;
