@@ -55,7 +55,7 @@
 }
 .stop-marker.is-muted,
 .stop-cluster.is-muted {
-  opacity: 0.24 !important;
+  opacity: 0.62 !important;
 }
 .stop-marker.is-muted:hover,
 .stop-marker.is-muted:focus-visible,
