@@ -7,23 +7,12 @@ import {
 } from "lucide-react";
 import { intervalTolerance, pairedGap, tolerance } from "./metrics";
 import type { AnalyticsReport } from "./report";
-import { percent } from "./format";
+import { percent, planLabel } from "./format";
 
 const decimal = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 
 function minutes(value: number | null) {
   return value === null ? "—" : `${value} мин`;
-}
-
-function planLabel(sources: string[]) {
-  const names = sources.map((source) =>
-    source === "schedule"
-      ? "плановое расписание"
-      : source === "median"
-        ? "медиана фактических интервалов"
-        : source,
-  );
-  return names.length ? names.join(" и ") : "нет данных";
 }
 
 export function Diagnostics({

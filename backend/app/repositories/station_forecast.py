@@ -12,12 +12,19 @@ class StationForecastRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def fetch(self, *, station_id: int | None = None) -> list[StationForecast]:
+    async def fetch(
+        self,
+        *,
+        station_id: int | None = None,
+        route_id: int | None = None,
+    ) -> list[StationForecast]:
         """Вернуть прогнозы остановки, упорядоченные по времени прибытия."""
 
         statement = select(StationForecast)
         if station_id is not None:
             statement = statement.where(StationForecast.station_id == station_id)
+        if route_id is not None:
+            statement = statement.where(StationForecast.route_id == route_id)
         statement = statement.order_by(
             StationForecast.arrival_time_in_sec.asc(),
             StationForecast.id.asc(),

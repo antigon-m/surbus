@@ -428,3 +428,81 @@ class AnalyticsTrips(BaseModel):
         default_factory=list,
         description="Наблюдённые прибытия.",
     )
+
+
+class AnalyticsRealtimeItem(BaseModel):
+    """Сверка прогноза портала с плановым временем расписания."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    station_id: int = Field(serialization_alias="stationId", description="Остановка.")
+    route_id: int = Field(serialization_alias="routeId", description="Маршрут.")
+    route_number: str = Field(
+        serialization_alias="routeNumber",
+        description="Номер маршрута.",
+    )
+    subroute_id: int | None = Field(
+        default=None,
+        serialization_alias="subrouteId",
+        description="Подмаршрут (направление).",
+    )
+    device_code: str = Field(
+        serialization_alias="deviceCode",
+        description="Код навигационного устройства.",
+    )
+    where_go: str = Field(
+        default="",
+        serialization_alias="whereGo",
+        description="Направление движения по данным портала.",
+    )
+    predicted_at: dt.datetime | None = Field(
+        default=None,
+        serialization_alias="predictedAt",
+        description="Ожидаемое прибытие, местное время без часового пояса.",
+    )
+    arrival_in_sec: int = Field(
+        serialization_alias="arrivalInSec",
+        description="Сколько секунд оставалось до прибытия на момент прогноза.",
+    )
+    plan: int | None = Field(
+        default=None,
+        description="Плановое прибытие, минуты от начала суток.",
+    )
+    deviation: int | None = Field(
+        default=None,
+        description="Отклонение прогноза от плана, минуты (со знаком).",
+    )
+    status: AnalyticsStatus | None = Field(
+        default=None,
+        description="Статус прогноза; ``None`` без планового времени.",
+    )
+    updated_at: dt.datetime = Field(
+        serialization_alias="updatedAt",
+        description="Когда портал отдал прогноз (UTC).",
+    )
+
+
+class AnalyticsRealtime(BaseModel):
+    """Сверка прогнозов портала с расписанием в реальном времени."""
+
+    source: Literal["station_forecasts"] = Field(
+        default="station_forecasts",
+        description="Источник прогнозов.",
+    )
+    available: bool = Field(
+        description="Есть ли свежие прогнозы в выбранном окне.",
+    )
+    generated_at: dt.datetime = Field(
+        serialization_alias="generatedAt",
+        description="Время расчёта (UTC).",
+    )
+    window_minutes: int = Field(
+        serialization_alias="windowMinutes",
+        description="Сколько минут назад принят прогноз, чтобы считаться свежим.",
+    )
+    forecasts: int = Field(description="Сколько свежих прогнозов учтено.")
+    stale: int = Field(description="Сколько прогнозов устарело и исключено.")
+    items: list[AnalyticsRealtimeItem] = Field(
+        default_factory=list,
+        description="Сверки по убыванию модуля отклонения.",
+    )

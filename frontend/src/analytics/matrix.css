@@ -24,6 +24,14 @@
 .matrix-table thead th:first-child {
   text-align: left;
 }
+.matrix-table thead th.focus-day {
+  border-radius: 5px;
+  background: #e9f3ff;
+  color: #1d4c8c;
+}
+.matrix-table td.focus-day-cell .heat-cell {
+  box-shadow: inset 0 0 0 2px #8db5e5;
+}
 .matrix-table th small {
   display: block;
   color: var(--muted);
@@ -116,10 +124,39 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
   padding: 10px 18px 0;
   font-size: 12px;
   color: var(--muted);
+}
+.matrix-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.matrix-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+}
+.matrix-control select,
+.matrix-control input {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: inherit;
+  padding: 3px 6px;
+  font: inherit;
+  font-weight: 600;
+}
+.matrix-control select {
+  cursor: pointer;
+}
+.matrix-control input {
+  width: 62px;
 }
 .week-selector {
   display: flex;

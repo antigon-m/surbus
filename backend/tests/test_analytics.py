@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models.reference_schedule import ReferenceSchedule, ScheduleVariant, Season
 from app.db.models.route import Route, RouteStation, RouteSubroute
 from app.db.models.station import Station
+from app.db.models.station_forecast import StationForecast
 from app.db.models.vehicle_position import VehiclePosition
 from app.services.analytics_cache import TTLCache
 
@@ -637,3 +638,68 @@ def test_ttl_cache_expires_and_evicts() -> None:
     assert cache.get("b") == 2
     assert cache.get("c") == 3
     assert cache.get("a") is None
+
+
+async def test_realtime_matches_forecast_with_schedule(
+    client: AsyncClient,
+    session: AsyncSession,
+    reference: None,
+) -> None:
+    """Свежий прогноз сопоставляется с ближайшим плановым временем."""
+
+    now = dt.datetime.now(dt.UTC)
+    local = now + dt.timedelta(hours=5, minutes=10)
+    plan_minutes = local.hour * 60 + local.minute
+    plan = dt.time(plan_minutes // 60 % 24, plan_minutes % 60)
+    season = Season(
+        name="Realtime",
+        start_date=dt.date(2000, 1, 1),
+        end_date=dt.date(2100, 12, 31),
+    )
+    session.add(season)
+    await session.flush()
+    weekday = local.weekday()
+    variant = ScheduleVariant(
+        route_id=1,
+        start_time=plan,
+        season_id=season.id,
+        is_for_labor_days=weekday < 5,
+        is_for_saturdays=weekday == 5,
+        is_for_sundays_holydays=weekday == 6,
+    )
+    session.add(variant)
+    await session.flush()
+    session.add(ReferenceSchedule(trip_id=variant.id, station_id=1, time=plan))
+    session.add(
+        StationForecast(
+            station_id=1,
+            device_code="bus-1",
+            route_id=1,
+            route_short_name="1",
+            route_name="Маршрут 1",
+            route_number="1",
+            route_type_id=1,
+            subroute_id=100,
+            last_station="Начальная",
+            where_go="Конечная",
+            arrival_time_in_sec=600,
+            type_id=1,
+            vehicle_tag_ids=[],
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    await session.commit()
+
+    response = await client.get(
+        "/api/v1/analytics/realtime",
+        params={"routeId": 1, "windowMinutes": 30, "limit": 10},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["available"] is True
+    assert body["forecasts"] == 1
+    assert body["items"][0]["deviceCode"] == "bus-1"
+    assert body["items"][0]["plan"] == plan_minutes
+    assert body["items"][0]["deviation"] == 0

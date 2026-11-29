@@ -2,14 +2,25 @@ import { get } from "../transport/http";
 import type { Trip } from "./model";
 import type { AnalyticsReport } from "./report";
 
-/** Источник статистики: авто с демо-фолбэком, только реальные данные или демо. */
-export type AnalyticsSource = "auto" | "real" | "demo";
+/**
+ * Источник статистики.
+ *
+ * `real` — накопленные GPS-наблюдения портала (обычный режим работы),
+ * `demo` — демонстрационные данные, которые включаются только явным
+ * переключателем режима или `VITE_ANALYTICS_SOURCE=demo`.
+ */
+export type AnalyticsSource = "real" | "demo";
 
 const preference = import.meta.env.VITE_ANALYTICS_SOURCE;
 
-/** Выбор источника из переменной окружения. По умолчанию — `auto`. */
+/**
+ * Выбор источника из переменной окружения.
+ *
+ * Демо включается строго значением `demo`; любое другое значение (включая
+ * устаревшее `auto`) означает обычный режим с реальными данными.
+ */
 export const analyticsSourcePreference: AnalyticsSource =
-  preference === "demo" || preference === "real" ? preference : "auto";
+  preference === "demo" ? "demo" : "real";
 
 export interface AnalyticsQuery {
   month: string;
@@ -17,12 +28,17 @@ export interface AnalyticsQuery {
   partId: string;
   routeId: string;
   stopId: string;
+  subrouteId: string;
 }
+
+/** Формат выгрузки отчёта. */
+export type ExportFormat = "csv" | "xlsx";
 
 interface RealCounts {
   count: number;
   rate: number | null;
   score: number | null;
+  average: number | null;
 }
 
 interface RealOverview {
@@ -68,6 +84,11 @@ function queryString(params: Record<string, string | number | undefined>) {
     search.set(key, String(value));
   }
   return search.toString();
+}
+
+/** Числовой идентификатор: нечисловые fallback-значения направления не отправляем. */
+function numericId(value: string) {
+  return /^\d+$/.test(value) ? value : "";
 }
 
 function countsMap(counts: Record<string, RealCounts>) {
@@ -119,6 +140,7 @@ export async function fetchOverview(
     partId: params.partId,
     routeId: params.routeId,
     stopId: params.stopId,
+    subrouteId: numericId(params.subrouteId),
   });
   const payload = (await get(
     `/analytics/overview?${search}`,
@@ -147,10 +169,72 @@ export async function fetchTrips(
     partId: params.partId,
     routeId: params.routeId,
     stopId: params.stopId,
+    subrouteId: numericId(params.subrouteId),
   });
   const payload = (await get(
     `/analytics/trips?${search}`,
     AbortSignal.timeout(12000),
   )) as RealTrips;
   return payload.trips;
+}
+
+/**
+ * Ссылка на выгрузку отчёта с текущими фильтрами панели.
+ *
+ * Адрес ведёт прямо на REST-эндпоинт: nginx отдаёт файл с заголовком
+ * `Content-Disposition`, поэтому браузер скачивает его без запроса через JS.
+ */
+export function exportHref(
+  format: ExportFormat,
+  params: AnalyticsQuery,
+): string {
+  const search = queryString({
+    month: params.month,
+    dayType: params.dayType,
+    partId: params.partId,
+    routeId: params.routeId,
+    stopId: params.stopId,
+    subrouteId: numericId(params.subrouteId),
+  });
+  return `/api/v1/analytics/export.${format}?${search}`;
+}
+
+/** Сверка одного живого прогноза с плановым временем. */
+export interface RealtimeItem {
+  stationId: number;
+  routeId: number;
+  routeNumber: string;
+  subrouteId: number;
+  deviceCode: string;
+  whereGo: string;
+  predictedAt: string;
+  arrivalInSec: number;
+  plan: number | null;
+  deviation: number | null;
+  status: string | null;
+  updatedAt: string;
+}
+
+/** Результат сверки живых прогнозов с расписанием. */
+export interface RealtimeResult {
+  source: string;
+  available: boolean;
+  generatedAt: string;
+  windowMinutes: number;
+  forecasts: number;
+  stale: number;
+  items: RealtimeItem[];
+}
+
+/** Загрузить сверку свежих прогнозов портала с расписанием. */
+export async function fetchRealtime(
+  routeId: string,
+  signal: AbortSignal,
+): Promise<RealtimeResult> {
+  const search = queryString({
+    routeId,
+    windowMinutes: 30,
+    limit: 500,
+  });
+  return (await get(`/analytics/realtime?${search}`, signal)) as RealtimeResult;
 }

@@ -70,6 +70,10 @@ button.rank-row:hover {
   font-size: 10px;
   font-weight: 400;
 }
+.rank-deviation {
+  font-size: 13px;
+  white-space: nowrap;
+}
 .rank-row > svg {
   color: #637690;
 }
@@ -90,7 +94,8 @@ button.rank-row:hover {
   font-size: 12px;
   color: var(--muted);
 }
-.ranking-limit select {
+.ranking-limit select,
+.ranking-limit input {
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--paper);
@@ -99,6 +104,10 @@ button.rank-row:hover {
   font: inherit;
   font-weight: 600;
   cursor: pointer;
+}
+.ranking-limit input {
+  width: 58px;
+  cursor: text;
 }
 
 @media (max-width: 1180px) {

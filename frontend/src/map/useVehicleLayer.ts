@@ -47,6 +47,8 @@ function syncVehicleMarkers(
   positions: readonly VehiclePosition[],
   routeColors: ReadonlyMap<string, string>,
   staleVehicles: boolean,
+  selectedVehicleId: string | null,
+  onSelectVehicle: (vehicle: VehiclePosition) => void,
 ) {
   const seen = new Set<string>();
   for (const vehicle of positions) {
@@ -57,6 +59,8 @@ function syncVehicleMarkers(
       entry = createVehicleMarker(map, [lat, lng]);
       markers.set(vehicle.id, entry);
     }
+    entry.marker.off("click");
+    entry.marker.on("click", () => onSelectVehicle(vehicle));
     entry.marker.setLatLng([lat, lng]);
     if (entry.number.textContent !== vehicle.routeNumber)
       entry.number.textContent = vehicle.routeNumber;
@@ -65,6 +69,10 @@ function syncVehicleMarkers(
       routeColors.get(vehicle.routeNumber) ?? "",
     );
     entry.badge.classList.toggle("is-stale", staleVehicles);
+    entry.badge.classList.toggle(
+      "is-selected",
+      selectedVehicleId === vehicle.id,
+    );
     const element = entry.marker.getElement();
     const label = `Автобус №${vehicle.routeNumber}${staleVehicles ? " · Последняя известная позиция" : ""}`;
     if (element && element.title !== label) {
@@ -84,6 +92,8 @@ export function useVehicleLayer(
   vehicles: VehiclePosition[],
   routeColors: ReadonlyMap<string, string>,
   staleVehicles: boolean,
+  selectedVehicleId: string | null,
+  onSelectVehicle: (vehicle: VehiclePosition) => void,
   demoFleet?: DemoFleet,
 ) {
   const vehicleMarkers = useRef(new Map<string, VehicleMarker>());
@@ -108,6 +118,8 @@ export function useVehicleLayer(
         vehicles,
         routeColors,
         staleVehicles,
+        selectedVehicleId,
+        onSelectVehicle,
       );
       return;
     }
@@ -118,10 +130,20 @@ export function useVehicleLayer(
         demoPositions(demoFleet, performance.now() / 1000),
         routeColors,
         false,
+        selectedVehicleId,
+        onSelectVehicle,
       );
     tick();
     if (!demoFleet.length) return;
     const timer = window.setInterval(tick, 1000);
     return () => window.clearInterval(timer);
-  }, [map, vehicles, routeColors, staleVehicles, demoFleet]);
+  }, [
+    map,
+    vehicles,
+    routeColors,
+    staleVehicles,
+    selectedVehicleId,
+    onSelectVehicle,
+    demoFleet,
+  ]);
 }

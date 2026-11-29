@@ -16,6 +16,7 @@ export interface ReportCounts {
   count: number;
   rate: number | null;
   score: number | null;
+  average: number | null;
 }
 
 /** Доля опозданий сверх порога. */
@@ -116,7 +117,23 @@ export interface AnalyticsReport {
   planSources: string[];
 }
 
-type Counts = { count: number; onTime: number; overTen: number };
+type Counts = {
+  count: number;
+  onTime: number;
+  overTen: number;
+  deviationSum: number;
+  deviationCount: number;
+};
+
+function emptyCounts(): Counts {
+  return {
+    count: 0,
+    onTime: 0,
+    overTen: 0,
+    deviationSum: 0,
+    deviationCount: 0,
+  };
+}
 
 interface CarrierTotals {
   name: string;
@@ -135,6 +152,10 @@ function increment(counts: Counts, status: Status, deviation: number | null) {
   if (status === "onTime") counts.onTime++;
   if (status === "late" && deviation !== null && deviation > 10)
     counts.overTen++;
+  if (deviation !== null) {
+    counts.deviationSum += deviation;
+    counts.deviationCount++;
+  }
 }
 
 function record(
@@ -145,13 +166,19 @@ function record(
 ) {
   let counts = groups.get(key);
   if (!counts) {
-    counts = { count: 0, onTime: 0, overTen: 0 };
+    counts = emptyCounts();
     groups.set(key, counts);
   }
   increment(counts, status, deviation);
 }
 
-function readCounts({ count, onTime, overTen }: Counts): ReportCounts {
+function readCounts({
+  count,
+  onTime,
+  overTen,
+  deviationSum,
+  deviationCount,
+}: Counts): ReportCounts {
   const rate = punctualityRate(onTime, count);
   return {
     count,
@@ -160,6 +187,7 @@ function readCounts({ count, onTime, overTen }: Counts): ReportCounts {
       rate === null
         ? null
         : Math.max(0, Math.round(rate - (overTen / count) * 50)),
+    average: deviationCount ? deviationSum / deviationCount : null,
   };
 }
 
@@ -215,7 +243,7 @@ function carrierEntry(totals: CarrierTotals): CarrierStats {
 }
 
 export function calculateReport(input: ReportInput): AnalyticsReport {
-  const summary: Counts = { count: 0, onTime: 0, overTen: 0 };
+  const summary: Counts = emptyCounts();
   const routeGroups = new Map<number, Counts>();
   const stopGroups = new Map<number, Counts>();
   const routeCells = new Map<number, Counts>();
@@ -249,7 +277,7 @@ export function calculateReport(input: ReportInput): AnalyticsReport {
   const points = months.map((month, index) => {
     const filter = tripFilter(month.id, input, input.routeId, input.stopId);
     if (month.id !== input.monthId) {
-      const totals: Counts = { count: 0, onTime: 0, overTen: 0 };
+      const totals: Counts = emptyCounts();
       visitNetworkTrips(
         month,
         index,

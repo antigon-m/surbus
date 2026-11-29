@@ -12,6 +12,7 @@ import type {
 import { fitMap } from "./fitMap";
 import { heatTones } from "./heatTones";
 import { MapDirectory } from "./MapDirectory";
+import { routesServingStop } from "./routesServingStop";
 import type { MapLayer, MapPanel } from "./types";
 import { cityBounds, useLeafletMap } from "./useLeafletMap";
 import { useMapViewport } from "./useMapViewport";
@@ -27,6 +28,8 @@ interface CityMapProps {
   vehicles: VehiclePosition[];
   demoFleet?: DemoFleet;
   staleVehicles: boolean;
+  selectedVehicleId: string | null;
+  onSelectVehicle: (vehicle: VehiclePosition) => void;
   routeId: string;
   selectedDirection?: RouteDirection;
   onDirection: (id: string) => void;
@@ -53,6 +56,8 @@ export function CityMap({
   vehicles,
   demoFleet,
   staleVehicles,
+  selectedVehicleId,
+  onSelectVehicle,
   routeId,
   selectedDirection,
   onDirection,
@@ -92,10 +97,7 @@ export function CityMap({
         : stops,
     [selectedStopIds, stops],
   );
-  const visibleRoutes =
-    selectedStop && routes.some((route) => route.stopIds !== null)
-      ? routes.filter((route) => route.stopIds?.includes(selectedStop.id))
-      : routes;
+  const visibleRoutes = routesServingStop(routes, selectedStop?.id);
   const routeColors = useMemo(
     () => new Map(routes.map(({ number, color }) => [number, color])),
     [routes],
@@ -124,7 +126,15 @@ export function CityMap({
     visibleStops,
     drawAll,
   });
-  useVehicleLayer(map, vehicles, routeColors, staleVehicles, demoFleet);
+  useVehicleLayer(
+    map,
+    vehicles,
+    routeColors,
+    staleVehicles,
+    selectedVehicleId,
+    onSelectVehicle,
+    demoFleet,
+  );
   useMapViewport({
     map,
     host,

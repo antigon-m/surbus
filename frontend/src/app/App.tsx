@@ -1,12 +1,22 @@
-import { lazy, Suspense, useCallback, useMemo, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import type { Group, TripSelection } from "../analytics/model";
+import { dayOfDate, monthOfDate, todayDateId } from "../analytics/calendar";
 import { analyticsSourcePreference } from "../analytics/real";
 import { usePunctuality } from "../analytics/usePunctuality";
 import { defaultMonthId } from "../demo/months";
 import { useDemoNetwork } from "../demo/useDemoNetwork";
 import { createDemoFleet } from "../demo/vehicleSimulation";
 import { CityMap } from "../map/CityMap";
+import { routesServingStop } from "../map/routesServingStop";
 import type { MapLayer, MapPanel } from "../map/types";
+import type { VehiclePosition } from "../transport/model";
 import { useLiveVehicles } from "../transport/useLiveVehicles";
 import { useTransportNetwork } from "../transport/useTransportNetwork";
 import { ApiStatus } from "./ApiStatus";
@@ -24,8 +34,50 @@ const TripDetails = lazy(() =>
     default: TripDetails,
   })),
 );
+const AdminPage = lazy(() =>
+  import("../admin/AdminPage").then(({ AdminPage }) => ({
+    default: AdminPage,
+  })),
+);
+
+function isAdminRoute(): boolean {
+  const route = window.location.hash.replace(/^#\/?/, "").toLowerCase();
+  return route === "admin" || route.startsWith("admin/");
+}
+
+function useAdminRoute(): boolean {
+  const [admin, setAdmin] = useState(isAdminRoute);
+  useEffect(() => {
+    function update() {
+      setAdmin(isAdminRoute());
+    }
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
+  return admin;
+}
 
 export function App() {
+  const admin = useAdminRoute();
+  if (admin) {
+    return (
+      <Suspense
+        fallback={
+          <main className="admin-page">
+            <div className="admin-loading" role="status">
+              Открываем админку…
+            </div>
+          </main>
+        }
+      >
+        <AdminPage />
+      </Suspense>
+    );
+  }
+  return <MapApp />;
+}
+
+function MapApp() {
   const [demo, setDemo] = useState(false);
   return (
     <TransportMap
@@ -36,6 +88,13 @@ export function App() {
   );
 }
 
+function defaultDateId(demo: boolean): string {
+  const today = todayDateId();
+  return demo && today.slice(0, 7) !== defaultMonthId
+    ? `${defaultMonthId}-01`
+    : today;
+}
+
 function TransportMap({
   demo,
   onToggleSource,
@@ -43,7 +102,9 @@ function TransportMap({
   demo: boolean;
   onToggleSource: () => void;
 }) {
-  const [monthId, setMonth] = useState(defaultMonthId);
+  const [dateId, setDate] = useState(() => defaultDateId(demo));
+  const monthId = monthOfDate(dateId);
+  const todayId = useMemo(() => todayDateId(), []);
   const [dayType, setDayType] = useState("");
   const [routeId, setRoute] = useState("");
   const [directionId, setDirection] = useState("");
@@ -53,6 +114,9 @@ function TransportMap({
   const [layer, setLayer] = useState<MapLayer>("scheme");
   const [showAll, setShowAll] = useState(false);
   const [showVehicles, setShowVehicles] = useState(false);
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(
+    null,
+  );
   const [directoryMode, setDirectoryMode] = useState<Group>("route");
   const [panel, setPanel] = useState<MapPanel | null>(() =>
     window.matchMedia("(min-width: 860px)").matches ? "objects" : null,
@@ -114,25 +178,34 @@ function TransportMap({
     showHeat,
     statsLoading,
     monthId,
+    dateId,
     dayType,
     partId,
     routeId,
     stopId,
+    directionId: selectedDirection?.id ?? "",
+    directionLabel: selectedDirection?.label,
     source: demo ? "demo" : analyticsSourcePreference,
     enabled: showStatistics,
   });
   const selectedStop = mapNetwork.stops.find(
     (stop) => String(stop.id) === stopId,
   );
+  const routesForStop = useMemo(
+    () => routesServingStop(mapRoutes, selectedStop?.id),
+    [mapRoutes, selectedStop],
+  );
   const scope =
     [
       selectedRoute && `Маршрут №${selectedRoute.number}`,
+      selectedDirection?.label,
       selectedStop && (selectedStop.label ?? selectedStop.name),
     ]
       .filter(Boolean)
       .join(" · ") || "Сургут · Все маршруты";
   const selectRoute = useCallback(
     (id: string) => {
+      setSelectedVehicleId(null);
       if (id !== routeId) setDirection("");
       const route = mapRoutes.find((item) => item.id === Number(id));
       setStop((current) =>
@@ -146,20 +219,68 @@ function TransportMap({
   );
 
   function selectDirection(id: string) {
+    setSelectedVehicleId(null);
     const direction = selectedRoute?.directions.find((item) => item.id === id);
     if (direction && stopId && !direction.stopIds.includes(Number(stopId)))
       setStop("");
     setDirection(id);
   }
 
+  const selectStop = useCallback(
+    (id: string) => {
+      setSelectedVehicleId(null);
+      const stop = id
+        ? mapNetwork.stops.find((item) => String(item.id) === id)
+        : undefined;
+      if (
+        stop &&
+        selectedRoute?.stopIds &&
+        !selectedRoute.stopIds.includes(stop.id)
+      ) {
+        setRoute("");
+        setDirection("");
+      }
+      setStop(id);
+    },
+    [mapNetwork.stops, selectedRoute],
+  );
+
+  const selectVehicle = useCallback(
+    (vehicle: VehiclePosition) => {
+      if (selectedVehicleId === vehicle.id) {
+        setSelectedVehicleId(null);
+        return;
+      }
+      const route = mapRoutes.find(
+        (item) => item.number === vehicle.routeNumber,
+      );
+      if (!route) return;
+      if (String(route.id) !== routeId) {
+        setRoute(String(route.id));
+        setStop("");
+        setDirection(
+          vehicle.directionId &&
+            route.directions.some(({ id }) => id === vehicle.directionId)
+            ? vehicle.directionId
+            : "",
+        );
+      } else if (vehicle.directionId && vehicle.directionId !== directionId) {
+        setDirection(vehicle.directionId);
+      }
+      setSelectedVehicleId(vehicle.id);
+      setPanel("analytics");
+    },
+    [selectedVehicleId, mapRoutes, routeId, directionId],
+  );
+
   const selectMapObject = useCallback(
     (group: Group, id: string) => {
       if (group === "route") selectRoute(id);
-      else setStop(id);
+      else selectStop(id);
       setDirectoryMode(group);
       setPanel("objects");
     },
-    [selectRoute],
+    [selectRoute, selectStop],
   );
 
   const closePanel = useCallback(() => setPanel(null), []);
@@ -175,6 +296,7 @@ function TransportMap({
   }
 
   function toggleAllRoutes() {
+    setSelectedVehicleId(null);
     if (!showAll) {
       setRoute("");
       setDirection("");
@@ -185,21 +307,22 @@ function TransportMap({
 
   function openRankedItem(group: Group, id: number) {
     if (group === "route") selectRoute(String(id));
-    else {
-      if (selectedDirection && !selectedDirection.stopIds.includes(id))
-        setDirection("");
-      setStop(String(id));
-    }
+    else selectStop(String(id));
     setMatrixMode(group);
   }
 
+  function selectMonth(month: string) {
+    setDate(month === todayId.slice(0, 7) ? todayId : `${month}-01`);
+  }
+
   function reset() {
-    setMonth(defaultMonthId);
+    setDate(defaultDateId(demo));
     setDayType("");
     setRoute("");
     setDirection("");
     setStop("");
     setPart("");
+    setSelectedVehicleId(null);
   }
   return (
     <main className={`map-app${panel ? ` has-${panel}` : ""}`} id="overview">
@@ -220,6 +343,8 @@ function TransportMap({
         stopRates={analytics.stopRates}
         layer={layer}
         periodLabel={analytics.periodLabel}
+        selectedVehicleId={selectedVehicleId}
+        onSelectVehicle={selectVehicle}
         showDirectory={panel === "objects"}
         directoryMode={directoryMode}
         onDirectoryMode={setDirectoryMode}
@@ -241,7 +366,10 @@ function TransportMap({
         showAll={showAll}
         onToggleAllRoutes={toggleAllRoutes}
         showVehicles={showVehicles}
-        onToggleVehicles={() => setShowVehicles((current) => !current)}
+        onToggleVehicles={() => {
+          setSelectedVehicleId(null);
+          setShowVehicles((current) => !current);
+        }}
       />
       {!demo && <ApiStatus api={api} routeLabel={selectedRoute?.number} />}
       {demo && (demoSource.loading || demoSource.error) && (
@@ -262,21 +390,21 @@ function TransportMap({
       )}
       {panel === "settings" && (
         <MapFilters
-          monthId={monthId}
+          dateId={dateId}
           dayType={dayType}
           partId={partId}
           routeId={routeId}
           stopId={stopId}
-          routes={mapRoutes}
+          routes={routesForStop}
           stops={availableStops}
           directions={selectedRoute?.directions ?? []}
           directionId={selectedDirection?.id ?? ""}
-          onMonth={setMonth}
+          onDate={(value) => setDate(value || todayId)}
           onDayType={setDayType}
           onPart={setPart}
           onRoute={selectRoute}
           onDirection={selectDirection}
-          onStop={setStop}
+          onStop={selectStop}
           onReset={reset}
           onClose={closePanel}
         />
@@ -296,11 +424,15 @@ function TransportMap({
             incomplete={api.failed > 0 || Boolean(api.selectedDetails?.error)}
             network={mapNetwork}
             monthId={monthId}
+            focusDay={dayOfDate(dateId)}
             matrixMode={matrixMode}
             routeId={routeId}
             stopId={stopId}
+            directionId={selectedDirection?.id ?? ""}
+            deviceCode={selectedVehicleId ?? ""}
+            onClearVehicle={() => setSelectedVehicleId(null)}
             onClose={closePanel}
-            onMonth={setMonth}
+            onMonth={selectMonth}
             dayType={dayType}
             partId={partId}
             onRankedItem={openRankedItem}

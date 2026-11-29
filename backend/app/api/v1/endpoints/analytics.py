@@ -9,10 +9,11 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
 
-from app.api.deps import AnalyticsServiceDep
+from app.api.deps import AnalyticsServiceDep, RealtimeServiceDep
 from app.schemas.analytics import (
     AnalyticsOverview,
     AnalyticsOverviewData,
+    AnalyticsRealtime,
     AnalyticsTrips,
     AnalyticsTripsData,
 )
@@ -151,3 +152,43 @@ async def get_analytics_trips(
         }
     )
     return await service.trips(data)
+
+
+@rest_router.get(
+    "/analytics/realtime",
+    response_model=AnalyticsRealtime,
+    summary="Сверить прогнозы прибытия с расписанием (REST)",
+    description=(
+        "Сопоставляет свежие прогнозы портала с плановым временем эталонного "
+        "расписания и возвращает отклонение в минутах. Ресурс показывает "
+        "текущее отставание транспорта до появления GPS-наблюдений за сегодня."
+    ),
+    response_description="Сверка прогнозов, худшие отклонения первыми.",
+)
+async def get_analytics_realtime(
+    service: RealtimeServiceDep,
+    route_id: Annotated[
+        int | None,
+        Query(alias="routeId", description="Фильтр по маршруту."),
+    ] = None,
+    window_minutes: Annotated[
+        int,
+        Query(
+            alias="windowMinutes",
+            ge=1,
+            le=240,
+            description="Сколько минут назад принят прогноз, чтобы считаться свежим.",
+        ),
+    ] = 30,
+    limit: Annotated[
+        int,
+        Query(ge=1, le=500, description="Сколько сверок вернуть."),
+    ] = 50,
+) -> AnalyticsRealtime:
+    """Вернуть сверку прогнозов с расписанием."""
+
+    return await service.check(
+        route_id=route_id,
+        window_minutes=window_minutes,
+        limit=limit,
+    )

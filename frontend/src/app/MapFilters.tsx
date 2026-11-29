@@ -1,51 +1,42 @@
 import {
   BusFront,
   CalendarDays,
-  ChevronDown,
   Clock3,
   MapPin,
   RotateCcw,
   X,
-  type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
-import { dayParts } from "../analytics/calendar";
-import { months } from "../demo/months";
+
+import { dayParts, todayDateId } from "../analytics/calendar";
 import { DirectionFilter } from "../map/DirectionFilter";
 import type { MapRoute, MapStop, RouteDirection } from "../transport/model";
+import { FilterSelect as Filter } from "./FilterSelect";
 
-function Filter({
-  label,
-  icon: Icon,
+function DateFilter({
   value,
   onChange,
-  children,
 }: {
-  label: string;
-  icon: LucideIcon;
   value: string;
   onChange: (value: string) => void;
-  children: ReactNode;
 }) {
   return (
     <label className="filter">
-      <span>{label}</span>
+      <span>Дата</span>
       <span className="select-wrap">
-        <Icon size={16} aria-hidden="true" />
-        <select
+        <CalendarDays size={16} aria-hidden="true" />
+        <input
+          type="date"
           value={value}
+          max={todayDateId()}
           onChange={(event) => onChange(event.target.value)}
-        >
-          {children}
-        </select>
-        <ChevronDown className="chevron" size={14} aria-hidden="true" />
+        />
       </span>
     </label>
   );
 }
 
 export function MapFilters({
-  monthId,
+  dateId,
   dayType,
   partId,
   routeId,
@@ -54,7 +45,7 @@ export function MapFilters({
   stops,
   directions,
   directionId,
-  onMonth,
+  onDate,
   onDayType,
   onPart,
   onRoute,
@@ -63,7 +54,7 @@ export function MapFilters({
   onReset,
   onClose,
 }: {
-  monthId: string;
+  dateId: string;
   dayType: string;
   partId: string;
   routeId: string;
@@ -72,7 +63,7 @@ export function MapFilters({
   stops: MapStop[];
   directions: RouteDirection[];
   directionId: string;
-  onMonth: (value: string) => void;
+  onDate: (value: string) => void;
   onDayType: (value: string) => void;
   onPart: (value: string) => void;
   onRoute: (value: string) => void;
@@ -98,18 +89,7 @@ export function MapFilters({
         </button>
       </div>
       <section className="overlay-filters" aria-label="Фильтры карты">
-        <Filter
-          label="Месяц"
-          icon={CalendarDays}
-          value={monthId}
-          onChange={onMonth}
-        >
-          {months.map((item) => (
-            <option value={item.id} key={item.id}>
-              {item.label}
-            </option>
-          ))}
-        </Filter>
+        <DateFilter value={dateId} onChange={onDate} />
         <Filter
           label="Тип дня"
           icon={Clock3}
