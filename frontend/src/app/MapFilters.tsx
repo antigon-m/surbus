@@ -1,47 +1,18 @@
 import {
   BusFront,
   CalendarDays,
-  ChevronDown,
   Clock3,
   MapPin,
   RotateCcw,
   X,
-  type LucideIcon,
 } from "lucide-react";
+
+import { months } from "../demo/months";
 import type { ReactNode } from "react";
 import { dayParts, type MonthOption } from "../analytics/calendar";
 import { DirectionFilter } from "../map/DirectionFilter";
 import type { MapRoute, MapStop, RouteDirection } from "../transport/model";
-
-function Filter({
-  label,
-  icon: Icon,
-  value,
-  onChange,
-  children,
-}: {
-  label: string;
-  icon: LucideIcon;
-  value: string;
-  onChange: (value: string) => void;
-  children: ReactNode;
-}) {
-  return (
-    <label className="filter">
-      <span>{label}</span>
-      <span className="select-wrap">
-        <Icon size={16} aria-hidden="true" />
-        <select
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-        >
-          {children}
-        </select>
-        <ChevronDown className="chevron" size={14} aria-hidden="true" />
-      </span>
-    </label>
-  );
-}
+import { FilterSelect as Filter } from "./FilterSelect";
 
 export function MapFilters({
   monthId,

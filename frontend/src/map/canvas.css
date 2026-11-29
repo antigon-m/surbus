@@ -41,25 +41,16 @@
   display: grid;
   place-items: start center;
 }
-.stop-marker.is-muted,
-.stop-cluster.is-muted {
-  opacity: 0.62 !important;
-}
-.stop-marker.is-muted:hover,
-.stop-marker.is-muted:focus-visible,
-.stop-cluster.is-muted:hover,
-.stop-cluster.is-muted:focus-visible {
-  opacity: 0.85 !important;
-}
 .stop-marker-sign {
   --stop-fill: color-mix(in srgb, var(--stop-color, #24588c) 90%, #142944);
+  --stop-border: #fff;
   position: relative;
   display: grid;
   place-items: center;
   width: 23px;
   height: 24px;
   margin-top: 1px;
-  border: 2px solid #fff;
+  border: 2px solid var(--stop-border);
   border-radius: 7px;
   color: #fff;
   background: var(--stop-fill);
@@ -74,8 +65,13 @@
   transform: rotate(45deg);
   content: "";
   background: var(--stop-fill);
-  border: solid #fff;
+  border: solid var(--stop-border);
   border-width: 0 2px 2px 0;
+}
+.stop-marker.is-muted .stop-marker-sign {
+  --stop-fill: color-mix(in srgb, var(--stop-color, #24588c) 55%, #7e8b9d);
+  --stop-border: #e8eef4;
+  box-shadow: 0 1px 3px #142c5438;
 }
 .stop-marker-sign .bus-glyph {
   z-index: 1;
@@ -84,7 +80,7 @@
 .stop-marker:focus-visible .stop-marker-sign,
 .stop-marker-sign.is-active {
   box-shadow:
-    0 0 0 3px #a8cff8,
+    0 0 0 3px #2f6fae,
     0 3px 8px #16335a66;
 }
 .stop-cluster {
@@ -100,10 +96,18 @@
   color: #15385c;
   background: #e8f1fd;
   box-shadow:
-    0 0 0 2px #376d9e80,
+    0 0 0 2px #376d9e,
     0 3px 8px #142c544d;
   font: 800 13px/1 var(--display);
   font-variant-numeric: tabular-nums;
+}
+.stop-cluster.is-muted .stop-cluster-count {
+  color: #5b6b7f;
+  background: #eef3f8;
+  border-color: #f7fafc;
+  box-shadow:
+    0 0 0 2px #6a7b8d,
+    0 2px 5px #142c5433;
 }
 .stop-cluster:hover .stop-cluster-count,
 .stop-cluster:focus-visible .stop-cluster-count {

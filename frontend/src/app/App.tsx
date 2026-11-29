@@ -1,4 +1,11 @@
-import { lazy, Suspense, useCallback, useMemo, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import type { Group, TripSelection } from "../analytics/model";
 import { currentMonthId, recentMonths } from "../analytics/calendar";
 import { analyticsSourcePreference } from "../analytics/real";
@@ -26,8 +33,50 @@ const TripDetails = lazy(() =>
     default: TripDetails,
   })),
 );
+const AdminPage = lazy(() =>
+  import("../admin/AdminPage").then(({ AdminPage }) => ({
+    default: AdminPage,
+  })),
+);
+
+function isAdminRoute(): boolean {
+  const route = window.location.hash.replace(/^#\/?/, "").toLowerCase();
+  return route === "admin" || route.startsWith("admin/");
+}
+
+function useAdminRoute(): boolean {
+  const [admin, setAdmin] = useState(isAdminRoute);
+  useEffect(() => {
+    function update() {
+      setAdmin(isAdminRoute());
+    }
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
+  return admin;
+}
 
 export function App() {
+  const admin = useAdminRoute();
+  if (admin) {
+    return (
+      <Suspense
+        fallback={
+          <main className="admin-page">
+            <div className="admin-loading" role="status">
+              Открываем админку…
+            </div>
+          </main>
+        }
+      >
+        <AdminPage />
+      </Suspense>
+    );
+  }
+  return <MapApp />;
+}
+
+function MapApp() {
   const [demo, setDemo] = useState(false);
   return (
     <TransportMap
