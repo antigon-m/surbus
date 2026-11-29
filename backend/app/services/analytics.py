@@ -392,6 +392,29 @@ class AnalyticsService:
         _TRIPS_CACHE.put(key, result, self._settings.cache_ttl_s)
         return result
 
+    async def labels(self) -> tuple[dict[int, str], dict[int, str]]:
+        """Подписи маршрутов и остановок для выгрузки отчёта."""
+
+        routes = await self._repository.fetch_routes()
+        stations = await self._repository.fetch_stations()
+        return (
+            {route.id: self._route_label(route) for route in routes},
+            {station.id: station.name for station in stations},
+        )
+
+    @staticmethod
+    def _route_label(route: RouteRow) -> str:
+        """Подпись маршрута: номер и название без повторов."""
+
+        number = f"№{route.number}"
+        name = " ".join(route.name.split())
+        if name and name.casefold() not in {
+            route.number.casefold(),
+            number.casefold(),
+        }:
+            return f"{number} · {name}"
+        return number
+
     async def _analyze(
         self,
         *,

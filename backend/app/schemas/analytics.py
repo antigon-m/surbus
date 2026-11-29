@@ -111,6 +111,10 @@ class AnalyticsCounts(BaseModel):
         default=None,
         description="Индекс: доля в допуске за вычетом половины доли опозданий >10 мин.",
     )
+    average: float | None = Field(
+        default=None,
+        description="Среднее отклонение, минуты.",
+    )
 
 
 class AnalyticsTail(BaseModel):
@@ -303,6 +307,11 @@ class AnalyticsPeriod(BaseModel):
         default=None,
         serialization_alias="stopId",
         description="Фильтр по остановке.",
+    )
+    subroute_id: int | None = Field(
+        default=None,
+        serialization_alias="subrouteId",
+        description="Фильтр по направлению.",
     )
 
 

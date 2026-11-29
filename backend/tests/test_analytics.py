@@ -703,3 +703,28 @@ async def test_realtime_matches_forecast_with_schedule(
     assert body["items"][0]["deviceCode"] == "bus-1"
     assert body["items"][0]["plan"] == plan_minutes
     assert body["items"][0]["deviation"] == 0
+
+
+async def test_export_endpoints_return_files(
+    client: AsyncClient,
+    reference: None,
+) -> None:
+    """CSV и XLSX выгрузки отдают файл с текущими фильтрами."""
+
+    csv_response = await client.get(
+        "/api/v1/analytics/export.csv",
+        params={"month": "2026-11"},
+    )
+    assert csv_response.status_code == 200
+    assert csv_response.headers["content-type"].startswith("text/csv")
+    assert "Параметры" in csv_response.text
+
+    xlsx_response = await client.get(
+        "/api/v1/analytics/export.xlsx",
+        params={"month": "2026-11"},
+    )
+    assert xlsx_response.status_code == 200
+    assert xlsx_response.headers["content-type"].startswith(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    assert xlsx_response.content[:2] == b"PK"

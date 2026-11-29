@@ -7,7 +7,7 @@
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query, Response
 
 from app.api.deps import AnalyticsServiceDep, RealtimeServiceDep
 from app.schemas.analytics import (
@@ -17,35 +17,18 @@ from app.schemas.analytics import (
     AnalyticsTrips,
     AnalyticsTripsData,
 )
+from app.services.analytics_export import build_csv, build_xlsx
 
 rest_router = APIRouter(tags=["REST API: Analytics"])
 
 _MONTH_PATTERN = r"^\d{4}-(0[1-9]|1[0-2])$"
+_XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 DayType = Literal["", "weekdays", "weekends"]
 PartId = Literal["", "morning", "afternoon", "evening"]
 
 
-@rest_router.get(
-    "/analytics/overview",
-    response_model=AnalyticsOverview,
-    summary="Получить статистику движения за месяц (REST)",
-    description=(
-        "Считает пунктуальность и регулярность движения по накопленной истории "
-        "GPS-наблюдений (`vehicle_positions`). Норма прибытия для пары "
-        "«маршрут — остановка» — медиана фактических интервалов за месяц, поэтому "
-        "отчёт не зависит от расписаний портала.\n\n"
-        "Результат содержит сводные показатели, рейтинги маршрутов и остановок, "
-        "тепловую матрицу по дням, распределение по часам, рейтинг перевозчиков "
-        "и динамику по месяцам. Если истории за период нет, возвращается пустой "
-        "отчёт с нулями и `rate = null`.\n\n"
-        "Учётные данные контроллера (`t`, `ct`, `reg`) клиентом не передаются: "
-        "это собственный ресурс сервиса, а не команда протокола портала."
-    ),
-    response_description="Отчёт статистики за месяц.",
-)
-async def get_analytics_overview(
-    service: AnalyticsServiceDep,
+async def overview_query(
     month: Annotated[
         str | None,
         Query(
@@ -80,10 +63,10 @@ async def get_analytics_overview(
             description="Сколько месяцев назад показывать в динамике.",
         ),
     ] = None,
-) -> AnalyticsOverview:
-    """Вернуть статистику движения за месяц."""
+) -> AnalyticsOverviewData:
+    """Собрать параметры отчёта из строки запроса."""
 
-    data = AnalyticsOverviewData.model_validate(
+    return AnalyticsOverviewData.model_validate(
         {
             "month": month,
             "dayType": day_type,
@@ -93,7 +76,101 @@ async def get_analytics_overview(
             "lookback": lookback,
         }
     )
+
+
+OverviewQueryDep = Annotated[AnalyticsOverviewData, Depends(overview_query)]
+
+
+@rest_router.get(
+    "/analytics/overview",
+    response_model=AnalyticsOverview,
+    summary="Получить статистику движения за месяц (REST)",
+    description=(
+        "Считает пунктуальность и регулярность движения по накопленной истории "
+        "GPS-наблюдений (`vehicle_positions`). Норма прибытия для пары "
+        "«маршрут — остановка» — медиана фактических интервалов за месяц, поэтому "
+        "отчёт не зависит от расписаний портала.\n\n"
+        "Результат содержит сводные показатели, рейтинги маршрутов и остановок, "
+        "тепловую матрицу по дням, распределение по часам, рейтинг перевозчиков "
+        "и динамику по месяцам. Если истории за период нет, возвращается пустой "
+        "отчёт с нулями и `rate = null`.\n\n"
+        "Учётные данные контроллера (`t`, `ct`, `reg`) клиентом не передаются: "
+        "это собственный ресурс сервиса, а не команда протокола портала."
+    ),
+    response_description="Отчёт статистики за месяц.",
+)
+async def get_analytics_overview(
+    data: OverviewQueryDep,
+    service: AnalyticsServiceDep,
+) -> AnalyticsOverview:
+    """Вернуть статистику движения за месяц."""
+
     return await service.overview(data)
+
+
+@rest_router.get(
+    "/analytics/export.csv",
+    response_class=Response,
+    summary="Выгрузить статистику за месяц в CSV (REST)",
+    description=(
+        "Возвращает отчёт статистики в CSV с теми же фильтрами, что и "
+        "`GET /analytics/overview`. Разделитель — точка с запятой, десятичная "
+        "запятая, кодировка UTF-8 с BOM."
+    ),
+    responses={
+        200: {
+            "content": {"text/csv": {"schema": {"type": "string", "format": "binary"}}},
+            "description": "CSV-выгрузка отчёта.",
+        }
+    },
+)
+async def export_analytics_csv(
+    data: OverviewQueryDep,
+    service: AnalyticsServiceDep,
+) -> Response:
+    """Выгрузить отчёт за месяц в CSV."""
+
+    report = await service.overview(data)
+    routes, stops = await service.labels()
+    payload = build_csv(report, routes=routes, stops=stops)
+    return Response(
+        content=payload,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": _attachment(f"surbus-analytics-{report.period.month}.csv")},
+    )
+
+
+@rest_router.get(
+    "/analytics/export.xlsx",
+    response_class=Response,
+    summary="Выгрузить статистику за месяц в XLSX (REST)",
+    description=(
+        "Возвращает отчёт статистики в книге XLSX с теми же фильтрами, что и "
+        "`GET /analytics/overview`."
+    ),
+    responses={
+        200: {
+            "content": {_XLSX_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}}},
+            "description": "Книга XLSX с таблицами отчёта.",
+        }
+    },
+)
+async def export_analytics_xlsx(
+    data: OverviewQueryDep,
+    service: AnalyticsServiceDep,
+) -> Response:
+    """Выгрузить отчёт за месяц в XLSX."""
+
+    report = await service.overview(data)
+    routes, stops = await service.labels()
+    payload = build_xlsx(report, routes=routes, stops=stops)
+    return Response(
+        content=payload,
+        media_type=_XLSX_MEDIA_TYPE,
+        headers={
+            "Content-Disposition": _attachment(f"surbus-analytics-{report.period.month}.xlsx")
+        },
+    )
 
 
 @rest_router.get(
@@ -192,3 +269,9 @@ async def get_analytics_realtime(
         window_minutes=window_minutes,
         limit=limit,
     )
+
+
+def _attachment(filename: str) -> str:
+    """Значение заголовка скачивания файла."""
+
+    return f'attachment; filename="{filename}"'
