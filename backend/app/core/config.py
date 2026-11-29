@@ -95,6 +95,181 @@ class PortalSettings(BaseModel):
     )
 
 
+class CollectorSettings(BaseModel):
+    """Параметры фонового сбора GPS-наблюдений транспорта.
+
+    Коллектор периодически опрашивает портал командой
+    ``getVehiclesAnimation.php``, обновляет текущее состояние транспорта и
+    складывает историю GPS-меток в таблицу ``vehicle_positions``. Настройки
+    читаются из переменных ``SURBUS_COLLECTOR__*``.
+
+    ``animation_retention_minutes`` ограничивает размер таблицы текущих
+    анимаций: старые записи удаляются, поэтому ``maxkey`` остаётся монотонным
+    и клиенты не сбрасывают курсор. ``positions_retention_days`` ограничивает
+    глубину истории; ``0`` отключает очистку.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    enabled: bool = Field(
+        default=False,
+        description="Запускать фоновый сбор при старте приложения.",
+    )
+    interval_s: float = Field(
+        default=30.0,
+        ge=5.0,
+        le=3600.0,
+        description="Пауза между опросами портала, секунды.",
+    )
+    route_batch: int = Field(
+        default=100,
+        ge=1,
+        le=500,
+        description="Сколько id маршрутов передавать за один запрос анимации.",
+    )
+    store_history: bool = Field(
+        default=True,
+        description="Сохранять историю GPS-меток в ``vehicle_positions``.",
+    )
+    animation_retention_minutes: int = Field(
+        default=30,
+        ge=0,
+        le=10_080,
+        description="Сколько минут хранить текущие анимации (0 — не удалять).",
+    )
+    positions_retention_days: int = Field(
+        default=0,
+        ge=0,
+        le=3650,
+        description="Сколько дней хранить историю GPS (0 — хранить всё).",
+    )
+
+
+class AnalyticsSettings(BaseModel):
+    """Параметры расчёта статистики движения по GPS-наблюдениям.
+
+    Статистика строится по истории ``vehicle_positions`` без расписаний:
+    посещения остановок определяются геозонами вдоль подмаршрутов, а норма
+    интервала — медиана фактических интервалов между прибытиями. Поэтому
+    настройки описывают геометрию и допуски, а не плановые расписания.
+
+    ``utc_offset_hours`` переводит UTC-метки портала в местное время города:
+    день, часть дня и час считаются по местным часам. По умолчанию это
+    Сургут — UTC+5.
+
+    Норма прибытия берётся из эталонного расписания (``reference_schedules``),
+    если для пары «маршрут — остановка» оно импортировано. Иначе используется
+    медиана фактических интервалов — она же остаётся метрикой регулярности.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    utc_offset_hours: int = Field(
+        default=5,
+        ge=-12,
+        le=14,
+        description="Смещение местного времени относительно UTC, часы.",
+    )
+    stop_radius_m: float = Field(
+        default=45.0,
+        gt=0,
+        le=500,
+        description="Радиус геозоны остановки, метры.",
+    )
+    visit_dedupe_s: int = Field(
+        default=120,
+        ge=0,
+        le=3600,
+        description="Окно подавления повторных посещений одной остановки, секунды.",
+    )
+    min_interval_s: int = Field(
+        default=60,
+        ge=0,
+        le=3600,
+        description="Минимальный интервал между прибытиями, секунды.",
+    )
+    max_interval_s: int = Field(
+        default=3600,
+        ge=60,
+        le=21_600,
+        description="Максимальный интервал между прибытиями, секунды.",
+    )
+    max_segment_gap_s: int = Field(
+        default=180,
+        ge=10,
+        le=3600,
+        description=(
+            "Наибольший разрыв между GPS-метками, при котором ещё проверяется "
+            "пересечение отрезка с геозоной остановки, секунды."
+        ),
+    )
+    tolerance_minutes: int = Field(
+        default=3,
+        ge=0,
+        le=60,
+        description="Допуск отклонения от ожидаемого интервала, минуты.",
+    )
+    interval_tolerance_minutes: int = Field(
+        default=5,
+        ge=0,
+        le=60,
+        description="Допуск регулярности интервала, минуты.",
+    )
+    paired_gap_minutes: int = Field(
+        default=5,
+        ge=0,
+        le=60,
+        description="Интервал, при котором прибытие считается сдвоенным, минуты.",
+    )
+    schedule_match_minutes: int = Field(
+        default=10,
+        ge=1,
+        le=120,
+        description=(
+            "Окно сопоставления фактического прибытия с плановым временем расписания, минуты."
+        ),
+    )
+    stuck_points: int = Field(
+        default=5,
+        ge=2,
+        le=100,
+        description=(
+            "Сколько подряд идущих GPS-меток с одинаковыми координатами "
+            "считать залипанием приёмника."
+        ),
+    )
+    off_route_tolerance_m: float = Field(
+        default=400.0,
+        gt=0,
+        le=5000,
+        description=(
+            "Расстояние от движущейся GPS-метки до полилинии подмаршрута, выше "
+            "которого метка считается точкой вне линии, метры. Если полилиния "
+            "не импортирована, используется расстояние до ближайшей остановки."
+        ),
+    )
+    max_positions: int = Field(
+        default=500_000,
+        ge=1_000,
+        le=5_000_000,
+        description=("Предел числа GPS-меток, обрабатываемых за один запрос статистики."),
+    )
+    lookback_months: int = Field(
+        default=6,
+        ge=1,
+        le=24,
+        description="Сколько последних месяцев показывать в динамике.",
+    )
+    cache_ttl_s: float = Field(
+        default=30.0,
+        ge=0,
+        le=3600,
+        description=(
+            "Время жизни кэша результатов расчёта статистики, секунды. ``0`` отключает кэширование."
+        ),
+    )
+
+
 class Settings(BaseSettings):
     """Настройки процесса, загружаемые из окружения и файла ``.env``."""
 
@@ -131,6 +306,14 @@ class Settings(BaseSettings):
 
         return _absolutize_sqlite_url(value)
 
+    ROUTE_GEOMETRY_CACHE_TTL_S: float = Field(
+        default=300.0,
+        ge=0,
+        le=86_400,
+        description=(
+            "Время жизни кэша полной геометрии маршрутов, секунды. ``0`` отключает кэширование."
+        ),
+    )
     ADDRESS_SEARCH_RADIUS_M: float = Field(
         default=500.0,
         gt=0,
@@ -157,6 +340,10 @@ class Settings(BaseSettings):
     )
     # Источник данных для ``python -m app.cli sync-portal``.
     PORTAL: PortalSettings = Field(default_factory=PortalSettings)
+    # Фоновый сбор GPS-наблюдений (REST ``/api/v1/vehicles-positions``).
+    COLLECTOR: CollectorSettings = Field(default_factory=CollectorSettings)
+    # Расчёт статистики движения по истории GPS (REST ``/api/v1/analytics``).
+    ANALYTICS: AnalyticsSettings = Field(default_factory=AnalyticsSettings)
 
 
 settings = Settings()

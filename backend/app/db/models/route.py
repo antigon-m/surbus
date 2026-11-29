@@ -1,12 +1,15 @@
 """ORM-модели маршрутов транспортного портала."""
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import JSON, BigInteger, Float, ForeignKey, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 from app.db.models.mixins import TimestampMixin
+
+if TYPE_CHECKING:
+    from app.db.models.reference_schedule import ScheduleVariant
 
 
 class Route(Base, TimestampMixin):
@@ -47,6 +50,11 @@ class Route(Base, TimestampMixin):
         back_populates="route",
         cascade="all, delete-orphan",
         order_by="RouteSubroute.id",
+    )
+    schedule_variants: Mapped[list["ScheduleVariant"]] = relationship(
+        back_populates="route",
+        cascade="all, delete-orphan",
+        order_by="ScheduleVariant.id",
     )
 
     def __repr__(self) -> str:

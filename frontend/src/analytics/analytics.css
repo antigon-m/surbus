@@ -5,3 +5,36 @@
 @import "./matrix.css";
 @import "./details.css";
 @import "./diagnostics.css";
+@import "./carriers.css";
+@import "./realtime.css";
+
+@media print {
+  .analytics-panel {
+    position: static !important;
+    width: auto !important;
+    max-height: none !important;
+    border: 0;
+    box-shadow: none;
+  }
+  .analytics-panel .floating-panel-heading,
+  .analytics-toolbar,
+  .analytics-export,
+  .analytics-score,
+  .ranking-controls,
+  .matrix-controls,
+  .week-selector,
+  .matrix-pagination {
+    display: none !important;
+  }
+  .analytics-panel .panel,
+  .analytics-panel .diagnostics {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .matrix-scroll {
+    overflow: visible;
+  }
+  .matrix-table {
+    min-width: 0;
+  }
+}

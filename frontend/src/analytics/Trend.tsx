@@ -16,17 +16,19 @@ export function Trend({
   monthId,
   hours,
   hourRange,
+  weatherAvailable = true,
   onMonth,
 }: {
   points: MonthPoint[];
   monthId: string;
   hours: AnalyticsReport["hours"];
   hourRange: { start: number; end: number };
+  weatherAvailable?: boolean;
   onMonth: (id: string) => void;
 }) {
   const [byHour, setByHour] = useState(false);
   const [weather, setWeather] = useState(false);
-  const showWeather = weather && !byHour;
+  const showWeather = weatherAvailable && weather && !byHour;
   const chartPoints = byHour
     ? Array.from({ length: hourRange.end - hourRange.start }, (_, index) => {
         const hour = hourRange.start + index;
@@ -163,7 +165,7 @@ export function Trend({
         <span className="trend-key">
           <i /> В графике
         </span>
-        {!byHour && (
+        {!byHour && weatherAvailable && (
           <label className="weather-toggle">
             <input
               type="checkbox"

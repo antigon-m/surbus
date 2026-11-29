@@ -11,18 +11,6 @@
   height: 257px !important;
   mix-blend-mode: normal;
 }
-.leaflet-host .leaflet-control-attribution {
-  color: #3e5366;
-}
-.leaflet-host .leaflet-control-attribution a {
-  color: #2b5783;
-  text-decoration: underline;
-}
-.leaflet-host .leaflet-control-scale-line {
-  color: #2f4660;
-  border-color: #58728b;
-  background: #f9fcfbd9;
-}
 .route-line:hover {
   filter: brightness(0.86);
 }

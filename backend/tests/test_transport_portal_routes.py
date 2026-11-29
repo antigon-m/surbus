@@ -385,6 +385,26 @@ async def test_rest_returns_route(client: AsyncClient, routes: list[Route]) -> N
     assert payload["subroutes"][0]["name"] == "Прямой"
 
 
+async def test_rest_returns_geometry_for_all_routes(
+    client: AsyncClient,
+    routes: list[Route],
+) -> None:
+    response = await client.get("/api/v1/routes/geometry")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert [item["name"] for item in payload] == [
+        "Маршрут 1",
+        "Маршрут 2",
+        "Экспресс",
+    ]
+    assert payload[0]["subroutes"][0]["points"] == [
+        {"lat": 61.0, "lng": 69.0},
+        {"lat": 61.1, "lng": 69.1},
+    ]
+    assert payload[1]["subroutes"] == []
+
+
 async def test_rest_returns_404_for_unknown_route(
     client: AsyncClient,
     routes: list[Route],
@@ -438,6 +458,7 @@ async def test_openapi_documents_route_paths(client: AsyncClient) -> None:
 
     for path in (
         "/api/v1/routes",
+        "/api/v1/routes/geometry",
         "/api/v1/routes/{route_id}",
         "/api/v1/station-routes",
     ):

@@ -1,0 +1,41 @@
+# Контекст сборки не должен тянуть артефакты разработки и секреты.
+.git
+.gitignore
+.github
+.idea
+.vscode
+
+# Python
+**/__pycache__
+**/*.py[cod]
+**/.venv
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/.coverage
+**/htmlcov
+backend/tests
+**/*.db
+**/*.sqlite3
+
+# Node / фронтенд
+**/node_modules
+frontend/dist
+frontend/coverage
+**/npm-debug.log*
+**/yarn-error.log*
+
+# Скачанные тайлы монтируются в контейнер, в образ не попадают.
+frontend/public/map-tiles
+
+# Секреты: в образ идут только переменные окружения.
+**/.env
+**/.env.*
+!**/.env.example
+
+# Прочее
+**/*.log
+run/
+*.pid
+# Образ, переданный через docker save (docker load).
+*.tar.gz

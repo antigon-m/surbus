@@ -6,14 +6,17 @@ import {
   RotateCcw,
   X,
 } from "lucide-react";
-import { dayParts } from "../analytics/calendar";
+
 import { months } from "../demo/months";
+import type { ReactNode } from "react";
+import { dayParts, type MonthOption } from "../analytics/calendar";
 import { DirectionFilter } from "../map/DirectionFilter";
 import type { MapRoute, MapStop, RouteDirection } from "../transport/model";
 import { FilterSelect as Filter } from "./FilterSelect";
 
 export function MapFilters({
   monthId,
+  monthOptions,
   dayType,
   partId,
   routeId,
@@ -32,6 +35,7 @@ export function MapFilters({
   onClose,
 }: {
   monthId: string;
+  monthOptions: MonthOption[];
   dayType: string;
   partId: string;
   routeId: string;
@@ -72,7 +76,7 @@ export function MapFilters({
           value={monthId}
           onChange={onMonth}
         >
-          {months.map((item) => (
+          {monthOptions.map((item) => (
             <option value={item.id} key={item.id}>
               {item.label}
             </option>

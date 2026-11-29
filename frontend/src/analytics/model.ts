@@ -24,4 +24,5 @@ export interface TripSelection {
   heading: string;
   date: string;
   trips: Trip[];
+  load?: () => Promise<Trip[]>;
 }
