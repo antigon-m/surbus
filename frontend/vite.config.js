@@ -6,7 +6,8 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "SURBUS_");
   const target = env.SURBUS_API_ORIGIN || "http://10.42.0.190:10001";
   const apiProxy = {
-    "/api/v1/": { target, changeOrigin: true, proxyTimeout: 10000 },
+    // Import may process several xlsx files; the default 10 s is too short.
+    "/api/v1/": { target, changeOrigin: true, proxyTimeout: 120000 },
   };
   const tileProxy = {
     "^/map-tiles/[0-9]{1,2}/[0-9]{1,5}/[0-9]{1,5}\\.png$": {
