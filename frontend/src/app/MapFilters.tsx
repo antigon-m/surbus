@@ -7,14 +7,36 @@ import {
   X,
 } from "lucide-react";
 
-import { dayParts, type MonthOption } from "../analytics/calendar";
+import { dayParts, todayDateId } from "../analytics/calendar";
 import { DirectionFilter } from "../map/DirectionFilter";
 import type { MapRoute, MapStop, RouteDirection } from "../transport/model";
 import { FilterSelect as Filter } from "./FilterSelect";
 
+function DateFilter({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="filter">
+      <span>Дата</span>
+      <span className="select-wrap">
+        <CalendarDays size={16} aria-hidden="true" />
+        <input
+          type="date"
+          value={value}
+          max={todayDateId()}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </span>
+    </label>
+  );
+}
+
 export function MapFilters({
-  monthId,
-  monthOptions,
+  dateId,
   dayType,
   partId,
   routeId,
@@ -23,7 +45,7 @@ export function MapFilters({
   stops,
   directions,
   directionId,
-  onMonth,
+  onDate,
   onDayType,
   onPart,
   onRoute,
@@ -32,8 +54,7 @@ export function MapFilters({
   onReset,
   onClose,
 }: {
-  monthId: string;
-  monthOptions: MonthOption[];
+  dateId: string;
   dayType: string;
   partId: string;
   routeId: string;
@@ -42,7 +63,7 @@ export function MapFilters({
   stops: MapStop[];
   directions: RouteDirection[];
   directionId: string;
-  onMonth: (value: string) => void;
+  onDate: (value: string) => void;
   onDayType: (value: string) => void;
   onPart: (value: string) => void;
   onRoute: (value: string) => void;
@@ -68,18 +89,7 @@ export function MapFilters({
         </button>
       </div>
       <section className="overlay-filters" aria-label="Фильтры карты">
-        <Filter
-          label="Месяц"
-          icon={CalendarDays}
-          value={monthId}
-          onChange={onMonth}
-        >
-          {monthOptions.map((item) => (
-            <option value={item.id} key={item.id}>
-              {item.label}
-            </option>
-          ))}
-        </Filter>
+        <DateFilter value={dateId} onChange={onDate} />
         <Filter
           label="Тип дня"
           icon={Clock3}

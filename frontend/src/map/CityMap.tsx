@@ -28,6 +28,8 @@ interface CityMapProps {
   vehicles: VehiclePosition[];
   demoFleet?: DemoFleet;
   staleVehicles: boolean;
+  selectedVehicleId: string | null;
+  onSelectVehicle: (vehicle: VehiclePosition) => void;
   routeId: string;
   selectedDirection?: RouteDirection;
   onDirection: (id: string) => void;
@@ -54,6 +56,8 @@ export function CityMap({
   vehicles,
   demoFleet,
   staleVehicles,
+  selectedVehicleId,
+  onSelectVehicle,
   routeId,
   selectedDirection,
   onDirection,
@@ -122,7 +126,15 @@ export function CityMap({
     visibleStops,
     drawAll,
   });
-  useVehicleLayer(map, vehicles, routeColors, staleVehicles, demoFleet);
+  useVehicleLayer(
+    map,
+    vehicles,
+    routeColors,
+    staleVehicles,
+    selectedVehicleId,
+    onSelectVehicle,
+    demoFleet,
+  );
   useMapViewport({
     map,
     host,

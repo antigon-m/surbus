@@ -24,6 +24,14 @@
 .matrix-table thead th:first-child {
   text-align: left;
 }
+.matrix-table thead th.focus-day {
+  border-radius: 5px;
+  background: #e9f3ff;
+  color: #1d4c8c;
+}
+.matrix-table td.focus-day-cell .heat-cell {
+  box-shadow: inset 0 0 0 2px #8db5e5;
+}
 .matrix-table th small {
   display: block;
   color: var(--muted);

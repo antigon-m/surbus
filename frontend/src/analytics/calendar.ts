@@ -43,6 +43,40 @@ export function currentMonthId(now = new Date()) {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
 }
 
+/** Идентификатор сегодняшней даты в формате `YYYY-MM-DD` по времени Сургута. */
+export function todayDateId(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Yekaterinburg",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const value = (type: string) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  return `${value("year")}-${value("month")}-${value("day")}`;
+}
+
+/** Месяц выбранной даты в формате `YYYY-MM`. */
+export function monthOfDate(dateId: string) {
+  return dateId.slice(0, 7);
+}
+
+/** День выбранной даты. */
+export function dayOfDate(dateId: string) {
+  return Number(dateId.slice(8, 10));
+}
+
+/** Подпись выбранной даты. */
+export function dateIdLabel(dateId: string) {
+  const [year, month, day] = dateId.split("-").map(Number);
+  return new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, month - 1, day)));
+}
+
 /** Название месяца по идентификатору `YYYY-MM` с заглавной буквы. */
 export function monthName(month: string) {
   const label = dateLabel(month, 1, { month: "long" });
@@ -55,10 +89,7 @@ export function monthName(month: string) {
  * Окно совпадает с `lookback` расчёта статистики на бэкенде, поэтому в
  * списке только те месяцы, за которые сервис готов отдать отчёт.
  */
-export function recentMonths(
-  count: number,
-  now = new Date(),
-): MonthOption[] {
+export function recentMonths(count: number, now = new Date()): MonthOption[] {
   const options: MonthOption[] = [];
   for (let offset = count - 1; offset >= 0; offset -= 1) {
     const date = new Date(now.getFullYear(), now.getMonth() - offset, 1);

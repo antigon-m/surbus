@@ -234,7 +234,7 @@ export async function fetchRealtime(
   const search = queryString({
     routeId,
     windowMinutes: 30,
-    limit: 10,
+    limit: 500,
   });
   return (await get(`/analytics/realtime?${search}`, signal)) as RealtimeResult;
 }

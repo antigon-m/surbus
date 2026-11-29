@@ -172,7 +172,13 @@ function record(
   increment(counts, status, deviation);
 }
 
-function readCounts({ count, onTime, overTen, deviationSum, deviationCount }: Counts): ReportCounts {
+function readCounts({
+  count,
+  onTime,
+  overTen,
+  deviationSum,
+  deviationCount,
+}: Counts): ReportCounts {
   const rate = punctualityRate(onTime, count);
   return {
     count,

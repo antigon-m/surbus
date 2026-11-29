@@ -21,7 +21,8 @@
   left: auto;
   right: 9px;
 }
-.filter select {
+.filter select,
+.filter input[type="date"] {
   appearance: none;
   width: 100%;
   min-height: 37px;
@@ -35,8 +36,17 @@
   cursor: pointer;
   text-overflow: ellipsis;
 }
-.filter select:hover {
+.filter input[type="date"] {
+  padding-right: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.filter select:hover,
+.filter input[type="date"]:hover {
   border-color: #a3bde8;
+}
+.filter input[type="date"]::-webkit-calendar-picker-indicator {
+  opacity: 0.55;
+  cursor: pointer;
 }
 .reset-button {
   display: flex;

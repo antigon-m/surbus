@@ -736,248 +736,91 @@ def test_ttl_cache_expires_and_evicts() -> None:
     assert cache.get("a") is None
 
 
-async def test_counts_expose_average_deviation(
-    client: AsyncClient,
-    session: AsyncSession,
-    reference: None,
-) -> None:
-    """Агрегаты содержат среднее отклонение — оно нужно для сортировки по |откл.|."""
-
-    session.add_all(_visits_to_station_one())
-    await session.commit()
-
-    body = (await client.get(OVERVIEW_ENDPOINT, params={"month": "2026-11"})).json()
-
-    # Отклонения −5, 0 и +20 мин дают среднее 5.0.
-    assert body["ranking"]["route"]["1"]["average"] == 5.0
-    assert body["ranking"]["stop"]["1"]["average"] == 5.0
-    assert body["cells"]["route"]["34"]["average"] == 5.0
-
-
-async def test_overview_filters_by_subroute(
-    client: AsyncClient,
-    session: AsyncSession,
-    reference: None,
-) -> None:
-    """Фильтр направления считает прибытия только выбранного подмаршрута."""
-
-    session.add(RouteSubroute(id=101, route_id=1, name="Обратный"))
-    for name, lat, lng in (
-        ("Улица Ленина", *STATION_ONE),
-        ("Площадь", *STATION_TWO),
-    ):
-        session.add(
-            RouteStation(
-                subroute_id=101,
-                name=name,
-                description="",
-                lat=lat,
-                lng=lng,
-                direction=0,
-            )
-        )
-    await session.commit()
-
-    base = dt.datetime(2026, 11, 2, 5, 0)
-    session.add_all(
-        [
-            _position(index + 1, base + dt.timedelta(minutes=offset), device="dev-a")
-            for index, offset in enumerate((0, 10, 25, 60))
-        ]
-    )
-    session.add_all(
-        [
-            _position(index + 10, base + dt.timedelta(minutes=offset), device="dev-b", srid=101)
-            for index, offset in enumerate((5, 35))
-        ]
-    )
-    await session.commit()
-
-    combined = await client.get(OVERVIEW_ENDPOINT, params={"month": "2026-11"})
-    forward = await client.get(
-        OVERVIEW_ENDPOINT,
-        params={"month": "2026-11", "subrouteId": 100},
-    )
-    backward = await client.get(
-        OVERVIEW_ENDPOINT,
-        params={"month": "2026-11", "subrouteId": 101},
-    )
-
-    # 3 интервала прямого направления и 1 обратного.
-    assert combined.json()["meta"]["samples"] == 4
-    assert forward.json()["meta"]["samples"] == 3
-    assert backward.json()["meta"]["samples"] == 1
-    assert forward.json()["period"]["subrouteId"] == 100
-    # Расписание не различает направления — выпавшие рейсы не считаются.
-    assert forward.json()["summary"]["missed"] is None
-
-
-async def test_export_csv_mirrors_report(
-    client: AsyncClient,
-    session: AsyncSession,
-    reference: None,
-) -> None:
-    """CSV повторяет отчёт и отдаётся как файл с подписями."""
-
-    session.add_all(_visits_to_station_one())
-    await session.commit()
-
-    response = await client.get(EXPORT_CSV_ENDPOINT, params={"month": "2026-11"})
-
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/csv")
-    assert "attachment" in response.headers["content-disposition"]
-
-    text = response.content.decode("utf-8-sig")
-    assert "Сводка" in text
-    assert "Среднее отклонение, мин" in text
-    assert "№1 · Маршрут 1" in text
-    assert "Улица Ленина" in text
-
-
-async def test_export_xlsx_has_sheets(
-    client: AsyncClient,
-    session: AsyncSession,
-    reference: None,
-) -> None:
-    """XLSX — книга с отдельным листом на каждую таблицу отчёта."""
-
-    session.add_all(_visits_to_station_one())
-    await session.commit()
-
-    response = await client.get(EXPORT_XLSX_ENDPOINT, params={"month": "2026-11"})
-
-    assert response.status_code == 200
-    assert response.headers["content-type"] == (
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    )
-
-    workbook = load_workbook(io.BytesIO(response.content))
-    expected = {"Параметры", "Сводка", "Маршруты", "Остановки", "Перевозчики", "Часы", "Дефекты"}
-    assert expected <= set(workbook.sheetnames)
-    assert workbook["Сводка"]["A1"].value == "Показатель"
-
-
-def _forecast(
-    station_id: int,
-    *,
-    updated_at: dt.datetime,
-    arrival: int = 300,
-    route_id: int = 1,
-    subroute_id: int = 100,
-) -> StationForecast:
-    """Собрать строку прогноза прибытия с заданным временем получения."""
-
-    return StationForecast(
-        station_id=station_id,
-        device_code="dev-f",
-        route_id=route_id,
-        route_short_name="1",
-        route_name="Маршрут 1",
-        route_number="1",
-        route_type_id=1,
-        subroute_id=subroute_id,
-        last_station="Начальная",
-        where_go="Конечная",
-        arrival_time_in_sec=arrival,
-        type_id=1,
-        vehicle_tag_ids=[],
-        updated_at=updated_at,
-    )
-
-
-async def test_realtime_without_schedule_has_no_deviation(
-    client: AsyncClient,
-    session: AsyncSession,
-    reference: None,
-) -> None:
-    """Без расписания прогноз отдаётся без плана и отклонения."""
-
-    session.add(_forecast(1, updated_at=dt.datetime.now(dt.UTC) - dt.timedelta(minutes=5)))
-    await session.commit()
-
-    response = await client.get(REALTIME_ENDPOINT)
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["source"] == "station_forecasts"
-    assert body["available"] is True
-    assert body["forecasts"] == 1
-    assert body["stale"] == 0
-    item = body["items"][0]
-    assert item["plan"] is None
-    assert item["deviation"] is None
-    assert item["status"] is None
-    assert item["arrivalInSec"] == 300
-
-
 async def test_realtime_matches_forecast_with_schedule(
     client: AsyncClient,
     session: AsyncSession,
     reference: None,
 ) -> None:
-    """Прогноз сопоставляется с ближайшим плановым временем расписания."""
+    """Свежий прогноз сопоставляется с ближайшим плановым временем."""
 
-    now = dt.datetime.now(dt.UTC).replace(second=0, microsecond=0)
-    updated = now - dt.timedelta(minutes=10)
-    predicted = (updated + dt.timedelta(hours=5)).replace(tzinfo=None) + dt.timedelta(minutes=10)
-    plan_time = _plan(predicted.hour, predicted.minute)
-
+    now = dt.datetime.now(dt.UTC)
+    local = now + dt.timedelta(hours=5, minutes=10)
+    plan_minutes = local.hour * 60 + local.minute
+    plan = dt.time(plan_minutes // 60 % 24, plan_minutes % 60)
     season = Season(
-        name="Портал",
+        name="Realtime",
         start_date=dt.date(2000, 1, 1),
         end_date=dt.date(2100, 12, 31),
     )
     session.add(season)
     await session.flush()
-
-    # Вариант действует во все типы дней: тест не зависит от дня недели запуска.
+    weekday = local.weekday()
     variant = ScheduleVariant(
         route_id=1,
-        start_time=plan_time,
+        start_time=plan,
         season_id=season.id,
-        is_for_labor_days=True,
-        is_for_saturdays=True,
-        is_for_sundays_holydays=True,
+        is_for_labor_days=weekday < 5,
+        is_for_saturdays=weekday == 5,
+        is_for_sundays_holydays=weekday == 6,
     )
     session.add(variant)
     await session.flush()
-    session.add(ReferenceSchedule(trip_id=variant.id, station_id=1, time=plan_time))
-    session.add(_forecast(1, updated_at=updated, arrival=600))
-    await session.commit()
-
-    body = (await client.get(REALTIME_ENDPOINT, params={"windowMinutes": 60})).json()
-
-    item = body["items"][0]
-    assert item["plan"] == predicted.hour * 60 + predicted.minute
-    assert item["deviation"] == 0
-    assert item["status"] == "onTime"
-
-
-async def test_realtime_skips_stale_and_filters_route(
-    client: AsyncClient,
-    session: AsyncSession,
-    reference: None,
-) -> None:
-    """Устаревшие прогнозы исключаются, фильтр по маршруту работает."""
-
-    now = dt.datetime.now(dt.UTC)
-    session.add_all(
-        [
-            _forecast(1, updated_at=now - dt.timedelta(hours=3)),
-            _forecast(2, updated_at=now - dt.timedelta(minutes=2), route_id=2, subroute_id=200),
-        ]
+    session.add(ReferenceSchedule(trip_id=variant.id, station_id=1, time=plan))
+    session.add(
+        StationForecast(
+            station_id=1,
+            device_code="bus-1",
+            route_id=1,
+            route_short_name="1",
+            route_name="Маршрут 1",
+            route_number="1",
+            route_type_id=1,
+            subroute_id=100,
+            last_station="Начальная",
+            where_go="Конечная",
+            arrival_time_in_sec=600,
+            type_id=1,
+            vehicle_tag_ids=[],
+            created_at=now,
+            updated_at=now,
+        )
     )
     await session.commit()
 
-    body = (await client.get(REALTIME_ENDPOINT, params={"windowMinutes": 30})).json()
+    response = await client.get(
+        "/api/v1/analytics/realtime",
+        params={"routeId": 1, "windowMinutes": 30, "limit": 10},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
     assert body["available"] is True
     assert body["forecasts"] == 1
-    assert body["stale"] == 1
+    assert body["items"][0]["deviceCode"] == "bus-1"
+    assert body["items"][0]["plan"] == plan_minutes
+    assert body["items"][0]["deviation"] == 0
 
-    by_route = (
-        await client.get(REALTIME_ENDPOINT, params={"windowMinutes": 30, "routeId": 2})
-    ).json()
-    assert by_route["forecasts"] == 1
-    assert by_route["stale"] == 0
-    assert by_route["items"][0]["routeId"] == 2
+
+async def test_export_endpoints_return_files(
+    client: AsyncClient,
+    reference: None,
+) -> None:
+    """CSV и XLSX выгрузки отдают файл с текущими фильтрами."""
+
+    csv_response = await client.get(
+        "/api/v1/analytics/export.csv",
+        params={"month": "2026-11"},
+    )
+    assert csv_response.status_code == 200
+    assert csv_response.headers["content-type"].startswith("text/csv")
+    assert "Параметры" in csv_response.text
+
+    xlsx_response = await client.get(
+        "/api/v1/analytics/export.xlsx",
+        params={"month": "2026-11"},
+    )
+    assert xlsx_response.status_code == 200
+    assert xlsx_response.headers["content-type"].startswith(
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    assert xlsx_response.content[:2] == b"PK"

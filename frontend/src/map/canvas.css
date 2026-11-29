@@ -332,6 +332,14 @@
   color: #42536b;
 }
 
+.live-bus-badge.is-selected {
+  border-color: #1c477e;
+  box-shadow:
+    0 0 0 3px #1c477e33,
+    0 5px 14px #132f4c66;
+  transform: translateY(-2px);
+}
+
 @media (max-width: 719px) {
   .map-controls {
     right: 10px;

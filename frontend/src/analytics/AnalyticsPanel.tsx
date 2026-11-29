@@ -25,10 +25,12 @@ export function AnalyticsPanel({
   scope,
   network,
   monthId,
+  focusDay,
   matrixMode,
   routeId,
   stopId,
   directionId,
+  deviceCode,
   dayType,
   partId,
   onClose,
@@ -36,6 +38,7 @@ export function AnalyticsPanel({
   onRankedItem,
   onMatrixMode,
   onSelect,
+  onClearVehicle,
 }: {
   analytics: PunctualityData;
   statsLoading: boolean;
@@ -43,10 +46,12 @@ export function AnalyticsPanel({
   scope: string;
   network: MapNetwork;
   monthId: string;
+  focusDay: number;
   matrixMode: Group;
   routeId: string;
   stopId: string;
   directionId: string;
+  deviceCode: string;
   dayType: string;
   partId: string;
   onClose: () => void;
@@ -54,6 +59,7 @@ export function AnalyticsPanel({
   onRankedItem: (group: Group, id: number) => void;
   onMatrixMode: (group: Group) => void;
   onSelect: (selection: TripSelection) => void;
+  onClearVehicle: () => void;
 }) {
   const matrix = useRef<HTMLElement>(null);
   const { periodLabel, days, hourRange, realReport, demoEnabled } = analytics;
@@ -135,6 +141,16 @@ export function AnalyticsPanel({
     matrix.current?.scrollIntoView({ block: "start" });
   }
 
+  const realtime = demoEnabled ? null : (
+    <Realtime
+      key={`${routeId}-${deviceCode}`}
+      routeId={routeId}
+      network={network}
+      deviceCode={deviceCode}
+      onClearDevice={onClearVehicle}
+    />
+  );
+
   return (
     <section
       className="floating-panel analytics-panel"
@@ -152,21 +168,24 @@ export function AnalyticsPanel({
         </button>
       </div>
       {!report ? (
-        <p className="analytics-content" role="status">
-          {statsLoading
-            ? "Загружаем маршруты и остановки для расчёта статистики…"
-            : analytics.realLoading
-              ? "Загружаем статистику портала…"
-              : analytics.realError
-                ? "Не удалось получить статистику с сервера. Проверьте соединение и повторите попытку."
-                : demoEnabled
-                  ? result?.error
-                    ? "Не удалось рассчитать демо-статистику."
-                    : "Рассчитываем демо-статистику…"
-                  : analytics.realPositions > 0
-                    ? `Накоплено GPS-меток: ${analytics.realPositions}, прибытий: ${analytics.realVisits}. Для расчёта интервалов нужно минимум два прибытия на пару «маршрут — остановка» — история ещё копится.`
-                    : "За период нет накопленных GPS-наблюдений."}
-        </p>
+        <div className="analytics-content">
+          <p className="empty-panel" role="status">
+            {statsLoading
+              ? "Загружаем маршруты и остановки для расчёта статистики…"
+              : analytics.realLoading
+                ? "Загружаем статистику портала…"
+                : analytics.realError
+                  ? "Не удалось получить статистику с сервера. Проверьте соединение и повторите попытку."
+                  : demoEnabled
+                    ? result?.error
+                      ? "Не удалось рассчитать демо-статистику."
+                      : "Рассчитываем демо-статистику…"
+                    : analytics.realPositions > 0
+                      ? `Накоплено GPS-меток: ${analytics.realPositions}, прибытий: ${analytics.realVisits}. Для расчёта интервалов нужно минимум два прибытия на пару «маршрут — остановка» — история ещё копится.`
+                      : "За период нет накопленных GPS-наблюдений."}
+          </p>
+          {realtime}
+        </div>
       ) : (
         <div className="analytics-content">
           <div className="analytics-toolbar">
@@ -240,6 +259,11 @@ export function AnalyticsPanel({
                 <p>Расчёт ограничен лимитом наблюдений; данные неполные.</p>
               )}
               {incomplete && <p>Часть маршрутов отсутствует в расчёте.</p>}
+              <p className="analytics-date-note">
+                Карта и матрица — за{" "}
+                {analytics.selectedDateLabel.replace(/\sг\.$/, "")}. Сводка и
+                рейтинги — за месяц.
+              </p>
             </div>
             <div className="analytics-summary-side">
               <a href="#diagnostics" className="analytics-score">
@@ -251,7 +275,7 @@ export function AnalyticsPanel({
             </div>
           </div>
           <SummaryCards metrics={report.summary} />
-          {realReport && <Realtime routeId={routeId} network={network} />}
+          {realtime}
           <div className="analysis-grid">
             <Trend
               points={report.points}
@@ -269,7 +293,7 @@ export function AnalyticsPanel({
           </div>
           <Carriers carriers={report.carriers} />
           <Matrix
-            key={monthId}
+            key={`${monthId}-${focusDay}`}
             containerRef={matrix}
             report={report}
             getTrips={getTrips}
@@ -277,6 +301,7 @@ export function AnalyticsPanel({
             network={network}
             month={monthId}
             days={days}
+            focusDay={focusDay}
             mode={matrixMode}
             onModeChange={onMatrixMode}
             routeId={routeId}

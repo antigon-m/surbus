@@ -301,11 +301,11 @@ def _fit_columns(sheet: Worksheet) -> None:
 
     for column in sheet.columns:
         width = max(len(_text(cell.value)) for cell in column)
-        letter = get_column_letter(column[0].column)
+        letter = get_column_letter(column[0].column or 1)
         sheet.column_dimensions[letter].width = min(60, max(10, width + 2))
 
 
-def _text(value: _Cell) -> str:
+def _text(value: object) -> str:
     """Текстовое представление значения для оценки ширины колонки."""
 
     if value is None:

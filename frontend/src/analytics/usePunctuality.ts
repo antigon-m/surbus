@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { months } from "../demo/months";
 import type { MapRoute } from "../transport/model";
-import { dateLabel, dayParts } from "./calendar";
+import { dateIdLabel, dayOfDate, dayParts, monthOfDate } from "./calendar";
 import { mapRates, noMapRates } from "./mapRates";
 import { periodDays, tripFilter, type Period } from "./period";
 import type { AnalyticsSource } from "./real";
@@ -12,6 +12,7 @@ export function usePunctuality({
   showHeat,
   statsLoading,
   monthId,
+  dateId,
   dayType,
   partId,
   routeId,
@@ -25,6 +26,7 @@ export function usePunctuality({
   showHeat: boolean;
   statsLoading: boolean;
   monthId: string;
+  dateId: string;
   routeId: string;
   stopId: string;
   directionId: string;
@@ -33,12 +35,8 @@ export function usePunctuality({
   enabled: boolean;
 }) {
   const days = useMemo(() => periodDays(monthId, dayType), [monthId, dayType]);
-  const monthLabel = capitalize(
-    dateLabel(monthId, 1, {
-      month: "long",
-      year: "numeric",
-    }).replace(/\sг\.$/, ""),
-  );
+  const selectedMonth = monthOfDate(dateId);
+  const selectedDay = dayOfDate(dateId);
   const part = dayParts.find(({ id }) => id === partId);
   const hourRange = part ?? { start: 6, end: 24 };
   const dataReady = enabled && !statsLoading;
@@ -70,16 +68,17 @@ export function usePunctuality({
     if (!demoEnabled || !dataReady) return noMapRates;
     const index = months.findIndex(({ id }) => id === monthId);
     if (index < 0) return noMapRates;
-    return mapRates(
-      months[index],
-      index,
-      mapRoutes,
-      tripFilter(monthId, { dayType, partId }, routeId, stopId),
-    );
+    const filter = tripFilter(monthId, { dayType, partId }, routeId, stopId);
+    if (selectedMonth === monthId && selectedDay) {
+      filter.days = new Set([selectedDay]);
+    }
+    return mapRates(months[index], index, mapRoutes, filter);
   }, [
     demoEnabled,
     dataReady,
     monthId,
+    selectedMonth,
+    selectedDay,
     mapRoutes,
     dayType,
     partId,
@@ -89,6 +88,21 @@ export function usePunctuality({
 
   const { routeRates, stopRates } = useMemo(() => {
     if (!realReport) return demoRates;
+    if (selectedMonth === monthId) {
+      const routeDayRates = new Map<number, number | null>();
+      const stopDayRates = new Map<number, number | null>();
+      for (const [key, counts] of realReport.cells.route) {
+        if (key % 32 === selectedDay) {
+          routeDayRates.set(Math.floor(key / 32), counts.rate);
+        }
+      }
+      for (const [key, counts] of realReport.cells.stop) {
+        if (key % 32 === selectedDay) {
+          stopDayRates.set(Math.floor(key / 32), counts.rate);
+        }
+      }
+      return { routeRates: routeDayRates, stopRates: stopDayRates };
+    }
     return {
       routeRates: new Map(
         Array.from(realReport.ranking.route, ([id, counts]) => [
@@ -103,13 +117,13 @@ export function usePunctuality({
         ]),
       ),
     };
-  }, [realReport, demoRates]);
+  }, [realReport, demoRates, monthId, selectedMonth, selectedDay]);
 
   const hasStatistics =
     showHeat && dataReady && (Boolean(realReport) || demoEnabled);
 
   const periodLabel = [
-    monthLabel,
+    capitalize(dateIdLabel(dateId)),
     dayType === "weekdays" ? "будни" : dayType === "weekends" ? "выходные" : "",
     part?.label,
     directionLabel,
@@ -120,6 +134,8 @@ export function usePunctuality({
   return {
     days,
     hourRange,
+    selectedDay,
+    selectedDateLabel: capitalize(dateIdLabel(dateId)),
     periodLabel,
     hasStatistics,
     routeRates,

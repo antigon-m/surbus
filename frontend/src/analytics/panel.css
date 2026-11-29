@@ -79,6 +79,12 @@
   text-transform: capitalize;
   font-size: 12px;
 }
+.analytics-summary .analytics-date-note {
+  margin-top: 4px;
+  color: #5d718a;
+  text-transform: none;
+  font-size: 11px;
+}
 .analytics-score {
   display: flex;
   flex: none;

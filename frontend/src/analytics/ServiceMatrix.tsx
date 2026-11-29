@@ -36,6 +36,7 @@ export function Matrix({
   network,
   month,
   days,
+  focusDay,
   mode,
   onModeChange,
   routeId,
@@ -49,17 +50,22 @@ export function Matrix({
   network: MapNetwork;
   month: string;
   days: number[];
+  focusDay: number;
   mode: Group;
   onModeChange: (group: Group) => void;
   routeId: string;
   stopId: string;
   onSelect: (selection: TripSelection) => void;
 }) {
-  const [week, setWeek] = useState(0);
+  const weeks = Math.ceil(monthDays(month).length / 7);
+  const initialWeek = Math.max(
+    0,
+    Math.min(weeks - 1, Math.floor((Math.max(1, focusDay) - 1) / 7)),
+  );
+  const [week, setWeek] = useState(initialWeek);
   const [page, setPage] = useState(0);
   const [sortBy, setSortBy] = useState<RowSort>("name");
   const [pageSize, setPageSize] = useState(rowsPerPage);
-  const weeks = Math.ceil(monthDays(month).length / 7);
   const visibleDays = days.filter(
     (day) => day > week * 7 && day <= (week + 1) * 7,
   );
@@ -182,7 +188,11 @@ export function Matrix({
                   {mode === "route" ? "Маршрут" : "Остановка"}
                 </th>
                 {visibleDays.map((day) => (
-                  <th scope="col" key={day}>
+                  <th
+                    scope="col"
+                    key={day}
+                    className={day === focusDay ? "focus-day" : undefined}
+                  >
                     <span>
                       {dateLabel(month, day, {
                         day: "numeric",
@@ -215,7 +225,12 @@ export function Matrix({
                         : row.name;
                     const description = `${heading}, ${date}: ${rate === null ? "нет данных" : `${percent(rate)} в графике, ${count} событий в расчёте`}`;
                     return (
-                      <td key={day}>
+                      <td
+                        key={day}
+                        className={
+                          day === focusDay ? "focus-day-cell" : undefined
+                        }
+                      >
                         <button
                           className={`heat-cell ${heatLevel(rate)}`}
                           title={description}

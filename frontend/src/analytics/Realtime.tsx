@@ -1,4 +1,4 @@
-import { RadioTower } from "lucide-react";
+import { ChevronLeft, ChevronRight, RadioTower, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type { MapNetwork } from "../transport/model";
 import { fetchRealtime, type RealtimeResult } from "./real";
@@ -14,6 +14,7 @@ interface Loaded {
 }
 
 const loading: RealtimeState = { status: "loading" };
+const rowsPerPage = 6;
 
 const decimal = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 
@@ -47,11 +48,16 @@ function deviation(value: number | null) {
 export function Realtime({
   routeId,
   network,
+  deviceCode,
+  onClearDevice,
 }: {
   routeId: string;
   network: MapNetwork;
+  deviceCode: string;
+  onClearDevice: () => void;
 }) {
   const [state, setState] = useState<Loaded>({ key: null, value: loading });
+  const [page, setPage] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -68,15 +74,29 @@ export function Realtime({
     return () => controller.abort();
   }, [routeId]);
 
-  const current: RealtimeState =
-    state.key === routeId ? state.value : loading;
+  const current: RealtimeState = state.key === routeId ? state.value : loading;
 
   const stops = useMemo(
     () =>
       new Map(
-        network.stops.map((stop) => [stop.id, stop.label ?? stop.name] as const),
+        network.stops.map(
+          (stop) => [stop.id, stop.label ?? stop.name] as const,
+        ),
       ),
     [network],
+  );
+
+  const items = useMemo(() => {
+    const result = current.status === "ready" ? current.result.items : [];
+    return deviceCode
+      ? result.filter((item) => item.deviceCode === deviceCode)
+      : result;
+  }, [current, deviceCode]);
+  const pages = Math.max(1, Math.ceil(items.length / rowsPerPage));
+  const activePage = Math.min(page, pages - 1);
+  const pageItems = items.slice(
+    activePage * rowsPerPage,
+    (activePage + 1) * rowsPerPage,
   );
 
   return (
@@ -87,8 +107,22 @@ export function Realtime({
             <RadioTower size={17} aria-hidden="true" /> Прогнозы в реальном
             времени
           </h2>
-          <p>Свежие прогнозы портала в сверке с плановым расписанием.</p>
+          <p>
+            {deviceCode
+              ? `Только прогнозы автобуса ${deviceCode}.`
+              : "Свежие прогнозы портала в сверке с плановым расписанием."}
+          </p>
         </div>
+        {deviceCode && (
+          <button
+            type="button"
+            className="realtime-filter"
+            onClick={onClearDevice}
+          >
+            Автобус {deviceCode}
+            <X size={13} aria-hidden="true" />
+          </button>
+        )}
       </div>
       {current.status === "loading" ? (
         <p className="empty-panel">Загружаем прогнозы…</p>
@@ -100,12 +134,24 @@ export function Realtime({
             ? "Все прогнозы устарели — обновление ещё не пришло."
             : "Сейчас нет свежих прогнозов по выбранным фильтрам."}
         </p>
+      ) : !items.length ? (
+        <p className="empty-panel">
+          Нет свежих прогнозов для выбранного автобуса.
+          <button
+            type="button"
+            className="realtime-clear"
+            onClick={onClearDevice}
+          >
+            Показать все автобусы
+          </button>
+        </p>
       ) : (
         <div className="matrix-scroll">
           <table className="realtime-table">
             <thead>
               <tr>
                 <th scope="col">Маршрут</th>
+                <th scope="col">Автобус</th>
                 <th scope="col">Остановка</th>
                 <th scope="col">Прибытие</th>
                 <th scope="col">План</th>
@@ -113,12 +159,21 @@ export function Realtime({
               </tr>
             </thead>
             <tbody>
-              {current.result.items.map((item) => (
-                <tr key={`${item.routeId}-${item.deviceCode}-${item.stationId}`}>
+              {pageItems.map((item) => (
+                <tr
+                  key={`${item.routeId}-${item.deviceCode}-${item.stationId}`}
+                >
                   <td>
                     <span className="route-number">{item.routeNumber}</span>
                   </td>
-                  <td>{stops.get(item.stationId) ?? `Остановка ${item.stationId}`}</td>
+                  <td>
+                    <span className="realtime-device" title={item.deviceCode}>
+                      {item.deviceCode}
+                    </span>
+                  </td>
+                  <td>
+                    {stops.get(item.stationId) ?? `Остановка ${item.stationId}`}
+                  </td>
                   <td>{predictedClock(item.predictedAt)}</td>
                   <td>{item.plan === null ? "—" : clock(item.plan)}</td>
                   <td>
@@ -133,10 +188,37 @@ export function Realtime({
               ))}
             </tbody>
           </table>
+          {pages > 1 && (
+            <div className="realtime-pages" aria-label="Страницы прогнозов">
+              <button
+                type="button"
+                aria-label="Предыдущая страница прогнозов"
+                disabled={activePage === 0}
+                onClick={() => setPage(activePage - 1)}
+              >
+                <ChevronLeft size={15} />
+              </button>
+              <span aria-live="polite">
+                {activePage + 1} из {pages}
+              </span>
+              <button
+                type="button"
+                aria-label="Следующая страница прогнозов"
+                disabled={activePage + 1 === pages}
+                onClick={() => setPage(activePage + 1)}
+              >
+                <ChevronRight size={15} />
+              </button>
+            </div>
+          )}
           <p className="realtime-note">
-            Прогнозов: {current.result.forecasts}
-            {current.result.stale ? `, устарело: ${current.result.stale}` : ""}
-            . Окно свежести — {current.result.windowMinutes} мин.
+            Прогнозов: {items.length}
+            {deviceCode ? " для выбранного автобуса" : ""}
+            {current.result.forecasts > current.result.items.length
+              ? ` · показаны первые ${current.result.items.length}`
+              : ""}
+            {current.result.stale ? `, устарело: ${current.result.stale}` : ""}.
+            Окно свежести — {current.result.windowMinutes} мин.
           </p>
         </div>
       )}
