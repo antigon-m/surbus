@@ -347,6 +347,37 @@ async def test_sync_animation_upserts_and_prunes(session: AsyncSession) -> None:
     assert record.anim_points[0]["percent"] == 10
 
 
+async def test_sync_animation_replaces_row_when_key_changes(
+    session: AsyncSession,
+) -> None:
+    """Портал меняет ``key`` при том же ``navTime`` — строка борта остаётся одна."""
+
+    base = dict(_ANIMATIONS["anims"][0])  # dev-1, navTime задан
+    payloads = iter(
+        [
+            {"maxkey": 2, "anims": [base]},
+            {"maxkey": 9, "anims": [{**base, "key": 9}]},
+        ]
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        command = _command(request)
+        if command == "getRoutes.php":
+            return _ok(_ROUTES)
+        assert command == "getVehiclesAnimation.php"
+        return _ok(next(payloads))
+
+    async with _client(handler) as client:
+        await sync_animation(session, client)
+        stats = await sync_animation(session, client)
+
+    assert stats.animations == 1
+    # Замена строки устройства не считается очисткой устаревших анимаций.
+    assert stats.animations_removed == 0
+    keys = sorted(await session.scalars(select(VehicleAnimation.key)))
+    assert keys == [9]
+
+
 _NEWS = [
     {
         "id": 6,

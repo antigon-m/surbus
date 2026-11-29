@@ -1,8 +1,16 @@
 # Surbus
 
-Сервис аналитики пунктуальности городского транспорта. Репозиторий содержит
-backend на FastAPI, реализующий протокол команд контроллера
-`Api10CommonController`.
+Сервис аналитики пунктуальности городского транспорта. Монорепозиторий:
+
+- **backend** — FastAPI, реализует протокол команд контроллеров Api10,
+  хранит справочники и историю GPS, считает статистику;
+- **frontend** — React + Vite + Leaflet: карта маршрутов, движение транспорта
+  и дашборд пунктуальности;
+- **deploy** — nginx, supervisord и точка входа для сборки всего проекта в
+  один контейнер.
+
+В production фронтенд, backend и nginx работают в одном образе, PostgreSQL —
+внешний сервис.
 
 ## Возможности
 
@@ -12,6 +20,8 @@ backend на FastAPI, реализующий протокол команд ко�
 - Строгая валидация запросов и единый конверт ответа команд.
 - Фоновый сбор GPS-наблюдений транспорта с портала и история для статистики.
 - Документированные эндпоинты (OpenAPI/Swagger).
+- Веб-интерфейс: карта маршрутов, слой транспорта, дашборд пунктуальности и
+  рейтинг перевозчиков.
 - Тесты всех эндпоинтов, авторизации, фильтрации/пагинации и геопоиска.
 
 ## Стек
@@ -21,35 +31,53 @@ backend на FastAPI, реализующий протокол команд ко�
 | HTTP | FastAPI, Uvicorn |
 | Валидация | Pydantic v2, pydantic-settings |
 | БД | SQLAlchemy 2.0 (async), Alembic, aiosqlite, psycopg 3 |
+| Фронтенд | React 19, TypeScript, Vite, Leaflet |
 | Тесты | pytest, anyio, httpx |
 | Качество кода | Ruff, mypy |
+| Деплой | Docker (multi-stage), nginx, supervisord, Let's Encrypt |
 
 ## Структура
 
 ```text
-backend/
-├── alembic/                  # миграции и окружение Alembic
-├── app/
-│   ├── api/
-│   │   ├── deps.py           # FastAPI-зависимости
-│   │   └── v1/
-│   │       ├── endpoints/    # обработчики команд
-│   │       └── router.py     # сборка роутеров
-│   ├── core/                 # настройки, перечисления, геоутилиты
-│   ├── db/                   # Base, engine, фабрика сессий и ORM-модели
-│   │   └── models/           # ORM-модели
-│   ├── repositories/         # SQL-запросы
-│   ├── schemas/              # Pydantic-схемы запросов/ответов
-│   ├── services/             # бизнес-логика и авторизация
-│   ├── utils/                # хеширование паролей, токены сессий
-│   ├── cli.py                # консольные команды (seed-demo, sync-portal, collect)
-│   └── main.py               # точка входа приложения
-└── tests/                    # pytest
+surbus/
+├── backend/                    # FastAPI-сервис
+│   ├── alembic/                # миграции и окружение Alembic
+│   ├── app/
+│   │   ├── api/v1/endpoints/   # обработчики команд и REST
+│   │   ├── core/               # настройки, перечисления, геоутилиты
+│   │   ├── db/models/          # ORM-модели
+│   │   ├── repositories/       # SQL-запросы
+│   │   ├── schemas/            # Pydantic-схемы
+│   │   ├── services/           # бизнес-логика, синхронизация, аналитика
+│   │   ├── cli.py              # seed-demo, sync-portal, collect
+│   │   └── main.py             # точка входа
+│   ├── scripts/                # туннель к БД, миграция SQLite→PostgreSQL
+│   └── tests/                  # pytest
+├── frontend/                   # React + Vite + Leaflet
+│   ├── src/
+│   │   ├── app/                # оболочка интерфейса и фильтры
+│   │   ├── map/                # Leaflet, линии, маркеры, тайлы
+│   │   ├── transport/          # REST-клиент, каталог, опрос GPS
+│   │   ├── analytics/          # дашборд, рейтинг, матрица, перевозчики
+│   │   └── demo/               # синтетические данные для режима «Демо»
+│   ├── public/                 # демо-снимок и тайлы (map-tiles в .gitignore)
+│   └── scripts/                # загрузка тайлов
+├── deploy/                     # nginx, supervisord, entrypoint
+├── Dockerfile                  # фронтенд → python + nginx (один образ)
+├── docker-compose.yml          # один контейнер, внешняя PostgreSQL
+├── .env.example                # переменные развёртывания
+└── README.md
 ```
+
+Документация по частям: [backend/README.md](backend/README.md),
+[frontend/README.md](frontend/README.md), [deploy/README.md](deploy/README.md).
 
 ## Быстрый старт
 
-Требуется Python 3.12+.
+Локальная разработка — два процесса: API (uvicorn) и Vite. Требуется Python
+3.12+ и Node.js 22+.
+
+### Backend
 
 ```bash
 cd backend
@@ -69,6 +97,20 @@ uvicorn app.main:app --reload
 - Swagger UI: <http://127.0.0.1:8000/docs>
 - ReDoc: <http://127.0.0.1:8000/redoc>
 - Health-check: <http://127.0.0.1:8000/health>
+
+### Frontend
+
+```bash
+cd frontend
+npm ci
+cp .env.example .env.local          # SURBUS_API_ORIGIN=http://127.0.0.1:8000
+npm run dev
+```
+
+Vite проксирует `/api/v1/` на `SURBUS_API_ORIGIN`. Прод-сборка (`npm run
+build`) использует относительный `/api/v1`, поэтому в контейнере фронтенд и
+API работают на одном домене без настройки адреса. Детали — в
+[frontend/README.md](frontend/README.md).
 
 ## Конфигурация
 
@@ -95,6 +137,7 @@ uvicorn app.main:app --reload
 | `SURBUS_PORTAL__REG` | `86002` | Регион источника (`reg`) |
 | `SURBUS_PORTAL__T` | `11111111-…-8a50a1d38366` | Публичный токен портала |
 | `SURBUS_PORTAL__TIMEOUT_S` | `30` | Таймаут HTTP-запроса, секунды |
+| `SURBUS_PORTAL__CONNECT_TIMEOUT_S` | `10` | Таймаут установки соединения с порталом, секунды |
 | `SURBUS_PORTAL__ANIMATION_BATCH` | `100` | Сколько `rids` отправлять в одном запросе анимации |
 | `SURBUS_COLLECTOR__ENABLED` | `false` | Запускать сбор GPS при старте приложения |
 | `SURBUS_COLLECTOR__INTERVAL_S` | `30` | Пауза между опросами портала, секунды |
@@ -102,6 +145,9 @@ uvicorn app.main:app --reload
 | `SURBUS_COLLECTOR__STORE_HISTORY` | `true` | Сохранять историю в `vehicle_positions` |
 | `SURBUS_COLLECTOR__ANIMATION_RETENTION_MINUTES` | `30` | Срок хранения текущих анимаций (`0` — не удалять) |
 | `SURBUS_COLLECTOR__POSITIONS_RETENTION_DAYS` | `0` | Глубина истории GPS (`0` — хранить всё) |
+| `SURBUS_COLLECTOR__FORECAST_ENABLED` | `false` | Обновлять прогнозы прибытия в фоне |
+| `SURBUS_COLLECTOR__FORECAST_INTERVAL_S` | `600` | Пауза между обновлениями прогнозов, секунды |
+| `SURBUS_COLLECTOR__FORECAST_CONCURRENCY` | `4` | Сколько запросов прогнозов выполнять параллельно |
 
 Элемент конфигурации сервера:
 
@@ -176,29 +222,40 @@ make run-tunneled BIND_DEVICE=wlan0 BIND_ADDRESS=10.42.0.190
 python -m app.cli sync-portal --what reference   # регионы, остановки, маршруты, связи
 python -m app.cli sync-portal --what news        # новости и тэги
 python -m app.cli sync-portal --what animation   # текущая анимация движения ТС
+python -m app.cli sync-portal --what schedules   # эталонные расписания
+python -m app.cli sync-portal --what forecasts   # прогнозы прибытия
 python -m app.cli sync-portal --what all         # всё перечисленное
+python -m app.cli check-portal                   # доступен ли портал с этого хоста
 ```
+
+Если `sync-portal`/`collect` пишут «Ошибка сети …» без подробностей, запустите
+`check-portal`: команда проверяет DNS-разрешение и выполняет одну читающую
+команду `getRegions.php`, печатая тип ошибки и её причину. Если проба
+проходит, а синхронизация нет — проблема не в сети, а в объёме запросов или
+тайм-аутах.
 
 | Флаг | Назначение |
 | --- | --- |
-| `--what {all,reference,news,animation}` | Что синхронизировать (по умолчанию `all`) |
+| `--what {all,reference,news,animation,schedules,forecasts}` | Что синхронизировать (по умолчанию `all`) |
 | `--skip-station-routes` | Не запрашивать связи остановка→маршрут (≈457 запросов) |
 | `--station-limit N` | Ограничить число остановок для связей |
 | `--rids 32,480` | Ограничить маршруты для reference/animation |
 | `--batch-size N` | Сколько `rids` уходит в одном запросе анимации |
 | `--no-prune` | Не удалять анимации, которых нет в ответе |
 | `--tag-entity-type ID` | Тип сущности для `getTags.php` (можно повторять) |
+| `--schedule-limit N` | Ограничить число маршрутов при импорте расписаний |
+| `--forecast-limit N` | Ограничить число остановок при импорте прогнозов |
+| `--forecast-concurrency N` | Сколько запросов прогнозов выполнять параллельно (по умолчанию 8) |
+| `--no-vehicle-forecasts` | Не запрашивать прогнозы по отдельным ТС |
 | `--base-url`, `--ct`, `--reg`, `--token` | Переопределить параметры источника |
 
 **Что импортируется:** регионы, остановки, маршруты с подмаршрутами,
-точками и остановками, связи остановка→маршрут, новости с тэгами и
-анимация движения транспорта.
+точками и остановками, связи остановка→маршрут, новости с тэгами,
+анимация движения транспорта, эталонные расписания и прогнозы прибытия.
 
-**Что не импортируется:** прогнозы, расписания, опросы и информация о ТС.
-Они меняются ежеминутно и в этой архитектуре должны отдаваться по запросу;
-их таблицы остаются пустыми, пока их не наполнит отдельный сервис.
-`system_windows` и `address_points` — локальные данные, на портале их нет
-(для демонстрации есть `seed-demo`).
+**Что не импортируется:** опросы и информация о ТС. `system_windows` и
+`address_points` — локальные данные, на портале их нет (для демонстрации
+есть `seed-demo`).
 
 Токен портала публичный: он берётся из `localConfig.js` сайта и совпадает с
 дефолтом `ControllerSettings`, поэтому авторизация не требуется. Источник
@@ -237,6 +294,41 @@ python -m app.cli collect --once --no-history  # обновить только �
 глубину истории (`0` — хранить всё). Историю отдаёт
 `GET /api/v1/vehicles-positions`.
 
+### Прогнозы прибытия
+
+Источник прогнозов — сам портал: команда `getStationForecasts.php` (по
+`sid` — идентификатору остановки) отдаёт для остановки список приближающихся
+ТС с маршрутом, подмаршрутом и временем прибытия в секундах; команда
+`getVehicleForecasts.php` (по `deviceCode`) — последовательность ближайших
+остановок конкретного ТС. Архива прогнозов не существует: они описывают
+только текущий момент, поэтому таблицы не копят историю, а заменяются при
+каждой синхронизации.
+
+- `station_forecasts` — источник `GET /api/v1/station-forecasts` и сверки
+  `GET /api/v1/analytics/realtime` (отклонение прогноза от плана);
+- `vehicle_forecasts` — источник `GET /api/v1/vehicle-forecasts`.
+
+Разовое наполнение (обходит все остановки из БД, по умолчанию 8 запросов
+параллельно):
+
+```bash
+python -m app.cli sync-portal --what forecasts
+python -m app.cli sync-portal --what forecasts --forecast-limit 20   # отладка
+```
+
+Чтобы прогнозы обновлялись сами, включите фоновый коллектор — он работает
+независимо от частого опроса анимации и по умолчанию обновляет прогнозы раз
+в 5 минут:
+
+```bash
+SURBUS_COLLECTOR__FORECAST_ENABLED=true
+SURBUS_COLLECTOR__FORECAST_INTERVAL_S=600
+SURBUS_COLLECTOR__FORECAST_CONCURRENCY=4
+```
+
+Если по конкретной остановке запрос завершился ошибкой, её прежние строки
+сохраняются — частичный сбой портала не обнуляет свежие данные.
+
 ## Статистика движения (аналитика)
 
 Портал не отдаёт архив поездок: его команды (`getVehiclesAnimation.php`,
@@ -248,14 +340,19 @@ python -m app.cli collect --once --no-history  # обновить только �
 
 1. Метки группируются по устройству и подмаршруту, а отрезок между двумя
    соседними метками проверяется на пересечение с геозоной остановки
-   (радиус — `STOP_RADIUS_M`, по умолчанию 45 м).
+   (радиус — `STOP_RADIUS_M`, по умолчанию 45 м). Метки с резким скачком
+   координат, «залипанием» приёмника и точки вне линии исключаются из
+   расчёта и учитываются в блоке дефектов (`bigJump`, `stuck`, `offRoute`,
+   `gpsLoss`).
 2. Посещения дедуплицируются (`VISIT_DEDUPE_S`), переводятся в местное время
    (`UTC_OFFSET_HOURS`, по умолчанию Сургут — UTC+5) и фильтруются по типу
-   дня и части дня.
-3. Для пары «маршрут — остановка» за месяц ожидаемый интервал — медиана
-   фактических интервалов. Отклонение прибытия от `предыдущее + медиана`
-   даёт статус `onTime` / `late` / `early` при допуске `TOLERANCE_MINUTES`
-   (±3 мин).
+   дня, части дня и направлению (`subrouteId`).
+3. Для пары «маршрут — остановка» норма прибытия берётся из эталонного
+   расписания (`reference_schedules`), если оно импортировано. Иначе это
+   медиана фактических интервалов — она же остаётся метрикой регулярности.
+   Отклонение прибытия от нормы даёт статус `onTime` / `late` / `early` при
+   допуске `TOLERANCE_MINUTES` (±3 мин). Выпавшие и не наблюдавшиеся рейсы
+   считаются только при наличии расписания.
 4. Идентификаторы остановок сопоставляются со справочником `stations` по
    нормализованному имени и координатам — так же, как на фронтенде, поэтому
    ключи рейтингов и тепловой матрицы совпадают с идентификаторами на карте.
@@ -263,9 +360,12 @@ python -m app.cli collect --once --no-history  # обновить только �
 
 Ограничения:
 
-- расписания (`station_schedules`) и прогнозы в БД не заполняются, поэтому
-  «пунктуальность по расписанию» не считается — показатель отражает
-  регулярность движения относительно собственной медианы;
+- эталонные расписания (`reference_schedules`) и прогнозы
+  (`station_forecasts`) заполняются после синхронизации с порталом
+  (`sync-portal --what schedules` / `--what forecasts`) или фоновым
+  коллектором прогнозов; без расписания «пунктуальность по плану» не
+  считается — показатель отражает регулярность движения относительно
+  собственной медианы;
 - история копится только с момента запуска коллектора: за прошлые месяцы
   данных нет, пока они не накопятся;
 - за один запрос обрабатывается не более `MAX_POSITIONS` меток (по умолчанию
@@ -275,15 +375,28 @@ python -m app.cli collect --once --no-history  # обновить только �
 
 - `GET /api/v1/analytics/overview` — отчёт за месяц: сводные показатели,
   интервалы, рейтинги маршрутов и остановок, тепловая матрица, распределение
-  по часам, перевозчики и динамика по месяцам (`lookback`);
+  по часам, перевозчики и динамика по месяцам (`lookback`). Фильтр
+  `subrouteId` ограничивает расчёт одним направлением;
 - `GET /api/v1/analytics/trips` — детализация прибытий по ячейке матрицы
-  (`month`, `day`, `group`, `id`).
+  (`month`, `day`, `group`, `id`);
+- `GET /api/v1/analytics/export.csv` и `GET /api/v1/analytics/export.xlsx` —
+  выгрузка того же отчёта с текущими фильтрами; строки упорядочены по модулю
+  среднего отклонения;
+- `GET /api/v1/analytics/realtime` — сверка свежих прогнозов портала с
+  эталонным расписанием (окно `windowMinutes`, фильтр `routeId`).
 
 Параметры `ANALYTICS` настраиваются переменными `SURBUS_ANALYTICS__*`
 (`UTC_OFFSET_HOURS`, `STOP_RADIUS_M`, `TOLERANCE_MINUTES`, `MAX_POSITIONS`
 и др.). Если за период нет наблюдений, отчёт возвращается пустым (`count = 0`,
-`rate = null`), а фронтенд при `VITE_ANALYTICS_SOURCE=auto` показывает
-демо-статистику.
+`rate = null`), а панель «Аналитика» сообщает, сколько GPS-меток и прибытий
+уже накоплено. Демо-данные в обычном режиме не подмешиваются: они включаются
+только переключателем «Демо» или `VITE_ANALYTICS_SOURCE=demo`.
+
+Норма прибытия берётся из эталонного расписания, если оно импортировано для
+пары «маршрут — остановка» (`sync-portal --what schedules`), иначе — медиана
+фактических интервалов (``planSources``). Выпавшие рейсы считаются на уровне
+рейса: пропуск одного рейса сразу на нескольких остановках учитывается один
+раз.
 
 Расчёт кэшируется в памяти процесса (`TTLCache` в
 `app/services/analytics_cache.py`): посещения остановок кэшируются по окну
@@ -1143,19 +1256,111 @@ python -m alembic downgrade -1
 (`BigInteger`). Модели используют `BigInteger` на PostgreSQL и `Integer` на
 SQLite, поэтому автоинкремент корректно работает в обеих СУБД.
 
-## Docker
+## Docker и развёртывание
+
+Весь проект собирается в **один контейнер**: nginx (статика фронтенда, TLS и
+прокси) + uvicorn (API) + приложение. nginx и uvicorn общаются через
+unix-сокет `/run/surbus/api.sock`, локальный TCP внутри контейнера не
+используется. PostgreSQL остаётся отдельным контейнером на том же хосте и
+доступен приложению по TCP.
+
+### Как устроен образ
+
+| Этап | Что делает |
+| --- | --- |
+| `frontend` (`node:22-slim`) | `npm ci && npm run build` → `/srv/static` |
+| `runtime` (`python:3.12-slim`) | `pip install .`, nginx, supervisor; статика из предыдущего этапа |
+
+`deploy/entrypoint.sh` подставляет домен в шаблон nginx, применяет миграции
+Alembic (`SURBUS_RUN_MIGRATIONS=1`), проверяет конфигурацию (`nginx -t`) и
+запускает `supervisord` (процессы `api` и `nginx`).
+
+### Переменные
+
+Файл `.env` в корне (см. `.env.example`):
+
+| Переменная | По умолчанию | Назначение |
+| --- | --- | --- |
+| `SURBUS_DOMAIN` | `surbus.space` | Домен без `www`; канонический хост — `www.<домен>` |
+| `SURBUS_CERT_NAME` | `www.surbus.space` | Каталог в `/etc/letsencrypt/live` (по первому `-d` у certbot) |
+| `SURBUS_DATABASE_URL` | `postgresql+psycopg://…@157.228.145.177:5432/surbus` | Подключение к PostgreSQL |
+| `SURBUS_WORKERS` | `2` | Число воркеров uvicorn |
+| `SURBUS_RUN_MIGRATIONS` | `1` | Применять миграции при старте |
+| `SURBUS_ALLOW_HTTP_ONLY` | `0` | `1` — запуск без TLS для выпуска сертификата |
+
+Остальные параметры приложения (`SURBUS_PORTAL__*`, `SURBUS_COLLECTOR__*`,
+`SURBUS_ANALYTICS__*`) описаны в разделе «Конфигурация» и в
+`backend/.env.example`; их можно добавить в тот же `.env`.
+
+### Запуск
 
 ```bash
-cd backend
-cp .env.example .env
-docker compose up --build
-docker compose exec api python -m app.cli seed-demo
+cp .env.example .env          # проверьте SURBUS_DATABASE_URL и домен
+docker compose up -d --build
+docker compose logs -f
 ```
 
-При старте контейнер применяет миграции (`alembic upgrade head`), затем
-запускает Uvicorn. В образе консольный скрипт `alembic` установлен вместе с
-зависимостями. PostgreSQL поднимается сервисом `db`, а URL SQLite-привязка на
-контейнер не влияет: используется `postgresql+psycopg://`.
+Наполнение данными портала и запуск сбора GPS — внутри контейнера:
+
+```bash
+docker compose exec app python -m app.cli sync-portal --what all
+docker compose exec app python -m app.cli collect --once
+```
+
+### nginx и домен
+
+Контейнер монтирует `/etc/letsencrypt` с хоста; нужны только сам сертификат и
+ключ. `options-ssl-nginx.conf` и `ssl-dhparams.pem` не требуются — TLS-настройки
+вшиты в образ (`deploy/nginx/snippets/ssl-params.conf`). Для `surbus.space`
+нужен сертификат с SAN на apex и `www` (выпускается до первого запуска, пока
+порт 80 свободен):
+
+```bash
+sudo certbot certonly --standalone -d surbus.space -d www.surbus.space
+```
+
+Каталог `live/…` certbot называет по первому `-d`, поэтому он может быть
+`www.surbus.space` (по умолчанию) или `surbus.space` — задаётся переменной
+`SURBUS_CERT_NAME`; при пустом значении точка входа сама проверяет оба варианта.
+
+Маршрутизация (`deploy/nginx/templates/https.conf.template`):
+
+| Запрос | Обслуживание |
+| --- | --- |
+| неизвестный Host/SNI | `444` (соединение закрывается) |
+| HTTP `surbus.space` / `www` | `301` → `https://www.surbus.space/…` |
+| `https://surbus.space` | `301` → `https://www.surbus.space/…` |
+| `https://www.surbus.space/` | статика из `/srv/static`, SPA-fallback на `index.html` |
+| `/api/` | прокси на unix-сокет API |
+| `/*.php`, `/loadSystemWindows`, `/getAddressByPosition`, `/login`, `/logout` | прокси на API (протокольные команды без префикса) |
+| `/health`, `/openapi.json`, `/docs`, `/redoc` | прокси на API |
+| `/assets/` | хэшированные ассеты, кэш на год |
+| `/map-tiles/` | локальные тайлы; отсутствующие — из OSM с кэшем |
+
+Продление сертификата и перезагрузка nginx:
+
+```bash
+sudo certbot renew --quiet
+docker compose exec app nginx -s reload
+```
+
+### Тайлы карты
+
+`cd frontend && npm run tiles:download` скачивает тайлы в
+`frontend/public/map-tiles`; compose монтирует каталог в
+`/srv/static/map-tiles:ro`. Если тайла нет, nginx проксирует его на
+OpenStreetMap и кэширует в томе `nginx_cache`.
+
+### Примечания
+
+- При `SURBUS_COLLECTOR__ENABLED=true` или
+  `SURBUS_COLLECTOR__FORECAST_ENABLED=true` используйте `SURBUS_WORKERS=1` или
+  запускайте сборщики отдельными процессами (`python -m app.cli collect`,
+  `python -m app.cli sync-portal --what forecasts`), иначе каждый воркер
+  будет опрашивать портал.
+- `docker compose exec app nginx -s reload` перечитывает конфиг после смены
+  сертификатов; статику обновляет пересборка образа.
+- Подробности по каталогу `deploy` — в [deploy/README.md](deploy/README.md).
 
 ## Принятые проектные решения
 
@@ -1265,8 +1470,28 @@ docker compose exec api python -m app.cli seed-demo
 
 ## Разработка
 
+Backend:
+
 ```bash
+cd backend
 make format   # ruff format + ruff --fix
 make lint     # ruff + mypy
+make test     # pytest
 make run      # uvicorn с --reload
+```
+
+Frontend:
+
+```bash
+cd frontend
+npm run lint
+npm run format:check
+npm run build
+```
+
+Проверка и пересборка контейнера:
+
+```bash
+docker compose build
+docker compose up -d
 ```

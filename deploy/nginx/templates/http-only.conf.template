@@ -1,0 +1,97 @@
+# Режим первичной выдачи сертификата: только HTTP без TLS.
+# Включается переменной SURBUS_ALLOW_HTTP_ONLY=1 и используется лишь до
+# появления сертификата в /etc/letsencrypt/live/${SURBUS_DOMAIN}.
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+
+    return 444;
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${SURBUS_DOMAIN} www.${SURBUS_DOMAIN};
+
+    access_log /var/log/nginx/surbus.access.log surbus_secure;
+    error_log  /var/log/nginx/surbus.error.log warn;
+
+    root  /srv/static;
+    index index.html;
+
+    client_max_body_size 25m;
+
+    # ACME-проверка Let's Encrypt.
+    location /.well-known/acme-challenge/ {
+        root /srv/certbot;
+    }
+
+    location /api/ {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://unix:/run/surbus/api.sock:;
+    }
+
+    location ~ ^/[A-Za-z0-9_]+\.php$ {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://unix:/run/surbus/api.sock:;
+    }
+
+    location ~ ^/(loadSystemWindows|getAddressByPosition|login|logout)$ {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://unix:/run/surbus/api.sock:;
+    }
+
+    location = /health {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://unix:/run/surbus/api.sock:;
+    }
+
+    location = /openapi.json {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://unix:/run/surbus/api.sock:;
+    }
+
+    location /docs {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://unix:/run/surbus/api.sock:;
+    }
+
+    location /redoc {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://unix:/run/surbus/api.sock:;
+    }
+
+    location /assets/ {
+        expires 1y;
+        try_files $uri =404;
+    }
+
+    location /map-tiles/ {
+        expires 30d;
+        try_files $uri @osm_tiles;
+    }
+
+    location @osm_tiles {
+        rewrite ^/map-tiles/(.*)$ /$1 break;
+
+        proxy_pass https://tile.openstreetmap.org;
+        proxy_ssl_server_name on;
+        proxy_set_header Host tile.openstreetmap.org;
+        proxy_set_header User-Agent "SurbusTileCache/1.0 (+https://www.${SURBUS_DOMAIN})";
+
+        proxy_cache osm_tiles;
+        proxy_cache_valid 200 30d;
+        proxy_cache_lock on;
+        proxy_ignore_headers Cache-Control Expires Set-Cookie;
+        proxy_read_timeout 15s;
+    }
+
+    location = /index.html {
+        expires -1;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

@@ -138,3 +138,10 @@ python -m scripts.tunneled --bind-device wlan0 --bind-address 10.42.0.190 \
 
 Импорт принимает поля формы `season`, `season_start`, `season_end`, `days`,
 `route`, `dry_run`, `strict`, `station_map` (JSON) и файлы `files`.
+## Развёртывание
+
+Весь проект (фронтенд + backend + nginx) собирается в один Docker-образ
+корневым `Dockerfile`; nginx и API общаются по unix-сокету. Пошаговая
+инструкция — в корневом README (раздел «Docker и развёртывание») и в
+[deploy/README.md](../deploy/README.md). Цели Makefile `docker-up` /
+`docker-down` работают с корневым `docker-compose.yml`.

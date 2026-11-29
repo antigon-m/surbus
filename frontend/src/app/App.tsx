@@ -10,7 +10,7 @@ import type { Group, TripSelection } from "../analytics/model";
 import { dayOfDate, monthOfDate, todayDateId } from "../analytics/calendar";
 import { analyticsSourcePreference } from "../analytics/real";
 import { usePunctuality } from "../analytics/usePunctuality";
-import { defaultMonthId } from "../demo/months";
+import { defaultMonthId, months } from "../demo/months";
 import { useDemoNetwork } from "../demo/useDemoNetwork";
 import { createDemoFleet } from "../demo/vehicleSimulation";
 import { CityMap } from "../map/CityMap";
