@@ -25,6 +25,34 @@ class PortalError(RuntimeError):
         super().__init__(f"{command}: {details}")
 
 
+def describe_error(exc: BaseException) -> str:
+    """Описать сетевую ошибку ``httpx`` понятным текстом.
+
+    ``httpx`` формирует сообщение из ``str()`` исключения ``httpcore``, а
+    таймауты (``ConnectTimeout``/``ReadTimeout``) приходят без текста — в
+    журнале оставалась строка «Ошибка сети: ». Поэтому печатаем тип
+    исключения и его причину.
+    """
+
+    if isinstance(exc, PortalError):
+        return str(exc)
+
+    parts = [type(exc).__name__]
+    message = str(exc).strip()
+    if message:
+        parts.append(message)
+
+    cause = exc.__cause__ or exc.__context__
+    if cause is not None:
+        cause_text = type(cause).__name__
+        cause_message = str(cause).strip()
+        if cause_message:
+            cause_text = f"{cause_text}: {cause_message}"
+        parts.append(f"причина — {cause_text}")
+
+    return " | ".join(parts)
+
+
 class PortalClient:
     """Минимальный клиент команд портала.
 
@@ -39,6 +67,7 @@ class PortalClient:
         ct: int,
         reg: int,
         timeout_s: float = 30.0,
+        connect_timeout_s: float = 10.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self._url = url
@@ -53,8 +82,10 @@ class PortalClient:
             headers["Origin"] = origin
             headers["Referer"] = f"{origin}/"
 
+        # Отдельный (короткий) таймаут установления соединения: при
+        # недоступном портале подключение не должно висеть все ``timeout_s``.
         self._client = httpx.AsyncClient(
-            timeout=timeout_s,
+            timeout=httpx.Timeout(timeout_s, connect=connect_timeout_s),
             transport=transport,
             headers=headers,
         )

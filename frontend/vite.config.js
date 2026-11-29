@@ -9,10 +9,6 @@ const TILE_PATTERN = /^\/map-tiles\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
 export default defineConfig(({ mode, isPreview }) => {
   const env = loadEnv(mode, process.cwd(), "SURBUS_");
   const target = env.SURBUS_API_ORIGIN || "http://10.42.0.190:10001";
-  const apiProxy = {
-    // Import may process several xlsx files; the default 10 s is too short.
-    "/api/v1/": { target, changeOrigin: true, proxyTimeout: 120000 },
-  };
 
   // Скачанные тайлы лежат в `public` при dev и в собранном `dist` при preview.
   const tileDir = resolve(process.cwd(), isPreview ? "dist" : "public");

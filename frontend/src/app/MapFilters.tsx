@@ -7,8 +7,6 @@ import {
   X,
 } from "lucide-react";
 
-import { months } from "../demo/months";
-import type { ReactNode } from "react";
 import { dayParts, type MonthOption } from "../analytics/calendar";
 import { DirectionFilter } from "../map/DirectionFilter";
 import type { MapRoute, MapStop, RouteDirection } from "../transport/model";

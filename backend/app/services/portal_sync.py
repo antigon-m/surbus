@@ -79,6 +79,10 @@ class SyncStats:
     animations_removed: int = 0
     schedules: int = 0
     schedule_points: int = 0
+    forecast_stations: int = 0
+    forecasts: int = 0
+    vehicle_forecasts: int = 0
+    forecast_failures: int = 0
 
     def lines(self) -> list[str]:
         """Человекочитаемый отчёт для CLI."""
@@ -97,6 +101,10 @@ class SyncStats:
             "animations_removed": "анимаций удалено",
             "schedules": "рейсов в расписаниях",
             "schedule_points": "времён прохождения в расписаниях",
+            "forecast_stations": "остановок с прогнозами",
+            "forecasts": "прогнозов по остановкам",
+            "vehicle_forecasts": "прогнозов по ТС",
+            "forecast_failures": "неудачных запросов прогнозов",
         }
         return [
             f"{labels[field]}: {value}"
@@ -114,6 +122,10 @@ class SyncStats:
                 ("animations_removed", self.animations_removed),
                 ("schedules", self.schedules),
                 ("schedule_points", self.schedule_points),
+                ("forecast_stations", self.forecast_stations),
+                ("forecasts", self.forecasts),
+                ("vehicle_forecasts", self.vehicle_forecasts),
+                ("forecast_failures", self.forecast_failures),
             )
             if value
         ]
