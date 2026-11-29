@@ -39,3 +39,4 @@ run/
 *.pid
 # Образ, переданный через docker save (docker load).
 *.tar.gz
+*.tar
