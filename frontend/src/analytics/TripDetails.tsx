@@ -4,7 +4,7 @@ import type { MapNetwork } from "../transport/model";
 import { clock } from "./calendar";
 import { percent } from "./format";
 import { summarize } from "./metrics";
-import { statusNames, type TripSelection } from "./model";
+import { statusNames, type Trip, type TripSelection } from "./model";
 
 const integer = new Intl.NumberFormat("ru-RU");
 
@@ -19,14 +19,26 @@ export function TripDetails({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [descending, setDescending] = useState(true);
+  const [loaded, setLoaded] = useState<{
+    selection: TripSelection;
+    trips: Trip[];
+  } | null>(null);
+  const [failed, setFailed] = useState<TripSelection | null>(null);
+  const loadedTrips = loaded?.selection === selection ? loaded.trips : null;
+  const trips = loadedTrips ?? selection.trips;
+  const loading =
+    Boolean(selection.load) &&
+    selection.trips.length === 0 &&
+    loadedTrips === null &&
+    failed !== selection;
   const stopLabels = new Map(
     network.stops.map(({ id, label, name }) => [id, label ?? name]),
   );
   const routeNumbers = new Map(
     network.routes.map(({ id, number }) => [id, number]),
   );
-  const { rate, count } = summarize(selection.trips);
-  const sorted = [...selection.trips].sort((a, b) => {
+  const { rate, count } = summarize(trips);
+  const sorted = [...trips].sort((a, b) => {
     if (a.deviation === null || b.deviation === null)
       return Number(a.deviation === null) - Number(b.deviation === null);
     return (
@@ -39,6 +51,22 @@ export function TripDetails({
     element?.showModal();
     return () => element?.close();
   }, []);
+
+  useEffect(() => {
+    if (selection.trips.length > 0 || !selection.load) return;
+    let active = true;
+    void selection.load().then(
+      (result) => {
+        if (active) setLoaded({ selection, trips: result });
+      },
+      () => {
+        if (active) setFailed(selection);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [selection]);
 
   return (
     <dialog
@@ -80,9 +108,11 @@ export function TripDetails({
         </div>
         {count === 0 && (
           <p className="detail-empty">
-            {sorted.length
-              ? "Нет наблюдений GPS для расчёта пунктуальности."
-              : "По выбранным фильтрам рейсов нет."}
+            {loading
+              ? "Загружаем события…"
+              : sorted.length
+                ? "Нет наблюдений GPS для расчёта пунктуальности."
+                : "По выбранным фильтрам рейсов нет."}
           </p>
         )}
         {sorted.length > 0 && (

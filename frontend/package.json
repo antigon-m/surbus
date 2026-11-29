@@ -8,8 +8,10 @@
     "preview": "vite preview",
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix --max-warnings 0",
+    "check:contrast": "node scripts/check-map-contrast.mjs",
     "format": "prettier . --write",
-    "format:check": "prettier . --check"
+    "format:check": "prettier . --check",
+    "tiles:download": "node scripts/download-tiles.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

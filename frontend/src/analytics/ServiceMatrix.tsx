@@ -17,14 +17,26 @@ const legend = [
   ["missing", "Нет данных"],
 ];
 const rowsPerPage = 32;
+const sorts = [
+  ["name", "По названию"],
+  ["deviation", "|Отклонение|"],
+] as const;
+type RowSort = (typeof sorts)[number][0];
+
+/** Модуль среднего отклонения: строки без данных уходят в конец. */
+function deviationKey(value: number | null | undefined) {
+  return value === null || value === undefined ? -1 : Math.abs(value);
+}
 
 export function Matrix({
   containerRef,
   report,
   getTrips,
+  loadTrips,
   network,
   month,
   days,
+  focusDay,
   mode,
   onModeChange,
   routeId,
@@ -34,22 +46,30 @@ export function Matrix({
   containerRef: Ref<HTMLElement>;
   report: AnalyticsReport;
   getTrips: (group: Group, id: number, day: number) => Trip[];
+  loadTrips?: (group: Group, id: number, day: number) => Promise<Trip[]>;
   network: MapNetwork;
   month: string;
   days: number[];
+  focusDay: number;
   mode: Group;
   onModeChange: (group: Group) => void;
   routeId: string;
   stopId: string;
   onSelect: (selection: TripSelection) => void;
 }) {
-  const [week, setWeek] = useState(0);
-  const [page, setPage] = useState(0);
   const weeks = Math.ceil(monthDays(month).length / 7);
+  const initialWeek = Math.max(
+    0,
+    Math.min(weeks - 1, Math.floor((Math.max(1, focusDay) - 1) / 7)),
+  );
+  const [week, setWeek] = useState(initialWeek);
+  const [page, setPage] = useState(0);
+  const [sortBy, setSortBy] = useState<RowSort>("name");
+  const [pageSize, setPageSize] = useState(rowsPerPage);
   const visibleDays = days.filter(
     (day) => day > week * 7 && day <= (week + 1) * 7,
   );
-  const rows = (
+  const baseRows = (
     mode === "route"
       ? network.routes
           .filter((route) => !routeId || route.id === Number(routeId))
@@ -62,11 +82,18 @@ export function Matrix({
             number: "",
           }))
   ).filter(({ id }) => report.ranking[mode].has(id));
-  const pages = Math.max(1, Math.ceil(rows.length / rowsPerPage));
+  const rows = [...baseRows].sort((a, b) =>
+    sortBy === "deviation"
+      ? deviationKey(report.ranking[mode].get(b.id)?.average) -
+          deviationKey(report.ranking[mode].get(a.id)?.average) ||
+        a.name.localeCompare(b.name, "ru")
+      : a.name.localeCompare(b.name, "ru"),
+  );
+  const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   const activePage = Math.min(page, pages - 1);
   const pageRows = rows.slice(
-    activePage * rowsPerPage,
-    (activePage + 1) * rowsPerPage,
+    activePage * pageSize,
+    (activePage + 1) * pageSize,
   );
   const cellDates = visibleDays.map((day) => ({
     day,
@@ -91,6 +118,41 @@ export function Matrix({
       </div>
       <div className="matrix-toolbar">
         <span>Доля прибытий в допуске ±{tolerance} мин</span>
+        <div className="matrix-controls">
+          <label className="matrix-control">
+            <span>Топ</span>
+            <input
+              type="number"
+              min={5}
+              max={200}
+              value={pageSize}
+              onChange={(event) => {
+                setPageSize(
+                  Math.min(200, Math.max(5, Number(event.target.value) || 5)),
+                );
+                setPage(0);
+              }}
+              aria-label="Сколько строк показывать на странице"
+            />
+          </label>
+          <label className="matrix-control">
+            <span>Сортировка</span>
+            <select
+              value={sortBy}
+              onChange={(event) => {
+                setSortBy(event.target.value as RowSort);
+                setPage(0);
+              }}
+              aria-label="Порядок строк матрицы"
+            >
+              {sorts.map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         <div className="week-selector" aria-label="Неделя матрицы">
           <button
             aria-label="Предыдущая неделя"
@@ -126,7 +188,11 @@ export function Matrix({
                   {mode === "route" ? "Маршрут" : "Остановка"}
                 </th>
                 {visibleDays.map((day) => (
-                  <th scope="col" key={day}>
+                  <th
+                    scope="col"
+                    key={day}
+                    className={day === focusDay ? "focus-day" : undefined}
+                  >
                     <span>
                       {dateLabel(month, day, {
                         day: "numeric",
@@ -159,7 +225,12 @@ export function Matrix({
                         : row.name;
                     const description = `${heading}, ${date}: ${rate === null ? "нет данных" : `${percent(rate)} в графике, ${count} событий в расчёте`}`;
                     return (
-                      <td key={day}>
+                      <td
+                        key={day}
+                        className={
+                          day === focusDay ? "focus-day-cell" : undefined
+                        }
+                      >
                         <button
                           className={`heat-cell ${heatLevel(rate)}`}
                           title={description}
@@ -169,6 +240,9 @@ export function Matrix({
                               heading,
                               date,
                               trips: getTrips(mode, row.id, day),
+                              load: loadTrips
+                                ? () => loadTrips(mode, row.id, day)
+                                : undefined,
                             })
                           }
                         >

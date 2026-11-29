@@ -1,0 +1,37 @@
+# Surbus — один контейнер приложения (nginx + FastAPI по unix-сокету).
+# PostgreSQL — отдельный контейнер на том же хосте, подключается по TCP.
+name: surbus
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: surbus:latest
+    container_name: surbus
+    restart: unless-stopped
+
+    env_file:
+      - path: .env
+        required: false
+
+    ports:
+      - "80:80"
+      - "443:443"
+
+    volumes:
+      # Сертификаты, options-ssl-nginx.conf и ssl-dhparams.pem берутся с хоста.
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+      # Скачанные заранее тайлы (npm run tiles:download) отдаются nginx напрямую.
+      - ./frontend/public/map-tiles:/srv/static/map-tiles:ro
+      # Кэш тайлов OSM, запрошенных за пределами локальной области.
+      - nginx_cache:/var/cache/nginx
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  nginx_cache:

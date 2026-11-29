@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { MapLayer, MapPanel } from "../map/types";
+import { Brand } from "./Brand";
 
 const layers = [
   { id: "scheme", label: "Схема", name: "Схема маршрутов", icon: MapIcon },
@@ -93,14 +94,7 @@ export function MapToolbar({
 
   return (
     <header className="map-hud">
-      <div className="map-brand">
-        <span className="map-brand-icon">
-          <BusFront size={21} aria-hidden="true" />
-        </span>
-        <div>
-          <h1>Surbus</h1>
-          <p>Карта Сургута</p>
-        </div>
+      <Brand>
         <div
           className="map-source-switch"
           role="group"
@@ -125,7 +119,7 @@ export function MapToolbar({
             Демо
           </button>
         </div>
-      </div>
+      </Brand>
       <div className="map-hud-controls" ref={menuControls}>
         <button
           type="button"

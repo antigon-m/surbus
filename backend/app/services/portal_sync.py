@@ -7,8 +7,10 @@
 
 Синхронизируются справочники и геоданные (регионы, остановки, маршруты с
 подмаршрутами, точками и остановками, связи остановка→маршрут), новости и
-анимация движения транспорта. Прогнозы и расписания не импортируются: они
-меняются каждую минуту и в этой архитектуре отдаются по запросу.
+анимация движения транспорта. Эталонные расписания импортируются отдельной
+фазой ``schedules`` (см. :mod:`app.services.schedule_sync`). Прогнозы не
+импортируются: они меняются каждую минуту и в этой архитектуре отдаются по
+запросу.
 """
 
 import datetime as dt
@@ -17,7 +19,9 @@ from dataclasses import dataclass
 from itertools import batched
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, or_, select, true
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -33,6 +37,7 @@ from app.db.models.route import (
 from app.db.models.station import Station
 from app.db.models.tag import Tag
 from app.db.models.vehicle_animation import VehicleAnimation
+from app.db.models.vehicle_position import VehiclePosition
 from app.services.portal import PortalClient
 
 # Тип сущности для тэгов новостей (см. ``app.db.models.tag.Tag``).
@@ -72,6 +77,12 @@ class SyncStats:
     news: int = 0
     animations: int = 0
     animations_removed: int = 0
+    schedules: int = 0
+    schedule_points: int = 0
+    forecast_stations: int = 0
+    forecasts: int = 0
+    vehicle_forecasts: int = 0
+    forecast_failures: int = 0
 
     def lines(self) -> list[str]:
         """Человекочитаемый отчёт для CLI."""
@@ -88,6 +99,12 @@ class SyncStats:
             "news": "новостей",
             "animations": "анимаций",
             "animations_removed": "анимаций удалено",
+            "schedules": "рейсов в расписаниях",
+            "schedule_points": "времён прохождения в расписаниях",
+            "forecast_stations": "остановок с прогнозами",
+            "forecasts": "прогнозов по остановкам",
+            "vehicle_forecasts": "прогнозов по ТС",
+            "forecast_failures": "неудачных запросов прогнозов",
         }
         return [
             f"{labels[field]}: {value}"
@@ -103,6 +120,12 @@ class SyncStats:
                 ("news", self.news),
                 ("animations", self.animations),
                 ("animations_removed", self.animations_removed),
+                ("schedules", self.schedules),
+                ("schedule_points", self.schedule_points),
+                ("forecast_stations", self.forecast_stations),
+                ("forecasts", self.forecasts),
+                ("vehicle_forecasts", self.vehicle_forecasts),
+                ("forecast_failures", self.forecast_failures),
             )
             if value
         ]
@@ -534,6 +557,18 @@ async def sync_news(session: AsyncSession, client: PortalClient) -> int:
     return processed
 
 
+def _animation_insert(session: AsyncSession) -> Any:
+    """Выбрать ``INSERT ... ON CONFLICT`` для текущего диалекта.
+
+    Как и для истории GPS, проект работает на SQLite (тесты, локальная
+    разработка) и PostgreSQL; оба поддерживают upsert по указанным колонкам.
+    """
+
+    if session.get_bind().dialect.name == "postgresql":
+        return postgresql_insert(VehicleAnimation)
+    return sqlite_insert(VehicleAnimation)
+
+
 def _animation_values(item: dict[str, Any]) -> dict[str, Any]:
     return {
         "big_jump": _as_bool(item.get("bigJump")),
@@ -555,6 +590,86 @@ def _animation_values(item: dict[str, Any]) -> dict[str, Any]:
         "flags": _as_int(item.get("flags")),
         "device_code": _as_optional_str(item.get("deviceCode")),
     }
+
+
+def _absent_animation_clause(
+    devices: set[str],
+    orphan_keys: set[int],
+) -> Any:
+    """Условие отбора анимаций, которых нет в свежей выдаче портала.
+
+    Идентичность борта — ``device_code``: портал выдаёт новый ``key`` даже при
+    неизменном ``navTime``, поэтому ``key`` не является идентичностью. Строки
+    без кода устройства (``NULL``) сопоставляются только по ``key``: значение
+    ``NULL`` не попадает в ``IN``, и такие записи иначе никогда бы не удалялись.
+    """
+
+    present: list[Any] = []
+    if orphan_keys:
+        present.append(VehicleAnimation.key.in_(orphan_keys))
+    if devices:
+        present.append(
+            and_(
+                VehicleAnimation.device_code.is_not(None),
+                VehicleAnimation.device_code.in_(devices),
+            )
+        )
+    if not present:
+        return true()
+    return ~or_(*present)
+
+
+async def _replace_animations(
+    session: AsyncSession,
+    animations: dict[str, tuple[int, dict[str, Any]]],
+    orphans: dict[int, dict[str, Any]],
+    *,
+    prune_absent: bool = False,
+) -> int:
+    """Свести таблицу текущих анимаций к последней выдаче портала.
+
+    Таблица хранит **одну** строку на борт. Поскольку ``key`` меняется на
+    каждом опросе, строки присутствующих устройств удаляются и вставляются
+    заново под новым ключом; это и есть дедупликация.
+
+    :param animations: строки с кодом устройства: ``device_code`` → (key, поля).
+    :param orphans: строки без кода устройства: ``key`` → поля.
+    :param prune_absent: удалить борта, которых больше нет в выдаче портала.
+    :return: число удалённых «отсутствующих» строк (без учёта замен устройств).
+    """
+
+    devices = set(animations)
+    orphan_keys = set(orphans)
+    rows = [{"key": key, **values} for key, values in animations.values()]
+    rows.extend({"key": key, **values} for key, values in orphans.items())
+
+    if devices:
+        await session.execute(
+            delete(VehicleAnimation)
+            .where(VehicleAnimation.device_code.in_(devices))
+            .execution_options(synchronize_session=False)
+        )
+
+    removed = 0
+    if prune_absent:
+        result = await session.execute(
+            delete(VehicleAnimation)
+            .where(_absent_animation_clause(devices, orphan_keys))
+            .execution_options(synchronize_session=False)
+        )
+        removed = _rowcount(result)
+
+    if rows:
+        statement = _animation_insert(session).values(rows)
+        update_columns = {
+            column: getattr(statement.excluded, column) for column in rows[0] if column != "key"
+        }
+        await session.execute(
+            statement.on_conflict_do_update(index_elements=["key"], set_=update_columns)
+        )
+
+    await session.commit()
+    return removed
 
 
 async def sync_animation(
@@ -582,7 +697,8 @@ async def sync_animation(
     if not ids:
         return stats
 
-    seen: set[int] = set()
+    animations: dict[str, tuple[int, dict[str, Any]]] = {}
+    orphans: dict[int, dict[str, Any]] = {}
     for chunk in batched(ids, batch_size):
         payload = _mapping(
             await client.call(
@@ -594,23 +710,248 @@ async def sync_animation(
             key = _as_int(item.get("key"))
             if not key:
                 continue
-            seen.add(key)
             values = _animation_values(item)
-            record = await session.get(VehicleAnimation, key)
-            if record is None:
-                session.add(VehicleAnimation(key=key, **values))
+            device_code = values["device_code"]
+            if device_code is None:
+                orphans[key] = values
             else:
-                for field, value in values.items():
-                    setattr(record, field, value)
+                animations[device_code] = (key, values)
             stats.animations += 1
-        await session.commit()
 
-    if prune and seen:
-        existing = set(await session.scalars(select(VehicleAnimation.key)))
-        stale = sorted(existing - seen)
-        for chunk in batched(stale, 500):
-            await session.execute(delete(VehicleAnimation).where(VehicleAnimation.key.in_(chunk)))
-        stats.animations_removed = len(stale)
-        await session.commit()
+    if animations or orphans:
+        stats.animations_removed = await _replace_animations(
+            session,
+            animations,
+            orphans,
+            prune_absent=prune,
+        )
+
+    return stats
+
+
+@dataclass(slots=True)
+class CollectionStats:
+    """Счётчики одного опроса транспорта при сборе статистики."""
+
+    routes: int = 0
+    animations: int = 0
+    positions: int = 0
+    animations_pruned: int = 0
+    positions_pruned: int = 0
+
+    def lines(self) -> list[str]:
+        """Человекочитаемый отчёт для логов и CLI."""
+
+        labels = (
+            ("routes", "маршрутов"),
+            ("animations", "анимаций"),
+            ("positions", "новых GPS-меток"),
+            ("animations_pruned", "удалено устаревших анимаций"),
+            ("positions_pruned", "удалено устаревших GPS-меток"),
+        )
+        return [f"{label}: {value}" for field, label in labels if (value := getattr(self, field))]
+
+
+def _position_values(key: int, item: dict[str, Any]) -> dict[str, Any] | None:
+    """Собрать значения строки истории из одной записи анимации.
+
+    Запись без кода устройства или времени GPS не пригодна для временного
+    ряда — возвращается ``None``.
+    """
+
+    device_code = _as_optional_str(item.get("deviceCode"))
+    nav_time = _as_utc(item.get("navTime"))
+    if device_code is None or nav_time is None:
+        return None
+    return {
+        "key": key,
+        "device_code": device_code,
+        "gos_num": _as_optional_str(item.get("gosNum")),
+        "garage_num": _as_optional_str(item.get("garageNum")),
+        "nav_time": nav_time,
+        "lat": _as_float(item.get("lat")),
+        "lng": _as_float(item.get("lng")),
+        "speed": _as_int(item.get("speed")),
+        "dir": _as_int(item.get("dir")),
+        "rid": _as_int(item.get("rid")),
+        "srid": _as_int(item.get("srid")),
+        "rtype": _as_optional_str(item.get("rtype")),
+        "rnum": _as_optional_str(item.get("rnum")),
+        "state_id": _as_int(item.get("stateId")),
+        "low_floor": _as_bool(item.get("lowFloor")),
+        "wifi": _as_bool(item.get("wifi")),
+        "flags": _as_int(item.get("flags")),
+        "big_jump": _as_bool(item.get("bigJump")),
+    }
+
+
+def _position_insert(session: AsyncSession) -> Any:
+    """Выбрать ``INSERT ... ON CONFLICT DO NOTHING`` для текущего диалекта.
+
+    Проект поддерживает SQLite (тесты и локальная разработка) и PostgreSQL;
+    оба диалекта поддерживают ``ON CONFLICT`` с указанием колонок.
+    """
+
+    if session.get_bind().dialect.name == "postgresql":
+        return postgresql_insert(VehiclePosition)
+    return sqlite_insert(VehiclePosition)
+
+
+def _rowcount(result: Any) -> int:
+    """Вернуть число затронутых строк, если драйвер его сообщает."""
+
+    return max(int(getattr(result, "rowcount", 0) or 0), 0)
+
+
+async def _store_positions(
+    session: AsyncSession,
+    rows: Sequence[dict[str, Any]],
+) -> int:
+    """Добавить GPS-метки, пропуская уже сохранённые.
+
+    Уникальность пары ``device_code`` и ``nav_time`` обеспечивает БД, поэтому
+    повторный опрос портала не создаёт дубликатов даже при гонке процессов.
+    """
+
+    unique: dict[tuple[str, dt.datetime], dict[str, Any]] = {}
+    for row in rows:
+        unique[(row["device_code"], row["nav_time"])] = row
+    if not unique:
+        return 0
+
+    # ``RETURNING`` даёт точное число вставленных строк: при executemany
+    # ``CursorResult.rowcount`` недоступен, а конфликтующие строки в выдачу
+    # не попадают.
+    statement = (
+        _position_insert(session)
+        .on_conflict_do_nothing(index_elements=["device_code", "nav_time"])
+        .returning(VehiclePosition.id)
+    )
+    result = await session.execute(statement, list(unique.values()))
+    inserted = len(result.scalars().all())
+    await session.commit()
+    return inserted
+
+
+async def _collect_route_ids(
+    session: AsyncSession,
+    client: PortalClient,
+    route_ids: Sequence[int] | None,
+) -> list[int]:
+    """Определить маршруты для опроса: аргумент, БД или справочник портала."""
+
+    if route_ids is not None:
+        return [route_id for route_id in route_ids if route_id]
+
+    stored = list(await session.scalars(select(Route.id).order_by(Route.id)))
+    if stored:
+        return stored
+
+    payload = _mappings(await client.call("getRoutes.php", {}))
+    return [route_id for item in payload if (route_id := _as_int(item.get("id")))]
+
+
+async def _prune_animations(session: AsyncSession, retention_minutes: int) -> int:
+    """Удалить текущие анимации старше срока хранения.
+
+    Записи с наибольшим ``key`` не удаляются, пока по ним приходит свежая
+    анимация, поэтому ``maxkey`` остаётся монотонным.
+    """
+
+    cutoff = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=retention_minutes)
+    result = await session.execute(
+        delete(VehicleAnimation)
+        .where(VehicleAnimation.created_at < cutoff)
+        # Массовое удаление не должно синхронизировать сессию: SQLite хранит
+        # время без зоны, и построчная оценка условия падает на сравнении
+        # naive/aware.
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+    return _rowcount(result)
+
+
+async def _prune_positions(session: AsyncSession, retention_days: int) -> int:
+    """Удалить историю GPS старше срока хранения (``0`` — хранить всё)."""
+
+    if retention_days <= 0:
+        return 0
+    cutoff = dt.datetime.now(dt.UTC) - dt.timedelta(days=retention_days)
+    result = await session.execute(
+        delete(VehiclePosition)
+        .where(VehiclePosition.nav_time < cutoff)
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+    return _rowcount(result)
+
+
+async def collect_vehicle_positions(
+    session: AsyncSession,
+    client: PortalClient,
+    *,
+    route_ids: Sequence[int] | None = None,
+    batch_size: int = 100,
+    store_history: bool = True,
+    animation_retention_minutes: int = 30,
+    positions_retention_days: int = 0,
+) -> CollectionStats:
+    """Опросить портал и сохранить текущее состояние и историю GPS.
+
+    Один вызов соответствует одному такту сбора: текущие анимации
+    обновляются по ``key``, а новые GPS-метки добавляются в
+    ``vehicle_positions``. Функция идемпотентна: повторный вызов с теми же
+    данными не создаёт дубликатов и не меняет историю.
+
+    :param route_ids: маршруты для опроса; по умолчанию — из таблицы ``routes``,
+        а при её пустоте — из ``getRoutes.php``.
+    :param batch_size: сколько маршрутов передавать в одном запросе ``rids``.
+    :param store_history: сохранять ли GPS-метки в ``vehicle_positions``.
+    :param animation_retention_minutes: срок хранения текущих анимаций; ``0``
+        отключает очистку.
+    :param positions_retention_days: глубина истории GPS; ``0`` — хранить всё.
+    """
+
+    stats = CollectionStats()
+    ids = await _collect_route_ids(session, client, route_ids)
+    if not ids:
+        return stats
+    stats.routes = len(ids)
+
+    animations: dict[str, tuple[int, dict[str, Any]]] = {}
+    orphans: dict[int, dict[str, Any]] = {}
+    rows: list[dict[str, Any]] = []
+    for chunk in batched(ids, batch_size):
+        payload = _mapping(
+            await client.call(
+                "getVehiclesAnimation.php",
+                {"curk": 0, "rids": ",".join(str(route_id) for route_id in chunk)},
+            )
+        )
+        for item in _mappings(payload.get("anims")):
+            key = _as_int(item.get("key"))
+            if not key:
+                continue
+            values = _animation_values(item)
+            device_code = values["device_code"]
+            if device_code is None:
+                orphans[key] = values
+            else:
+                animations[device_code] = (key, values)
+            stats.animations += 1
+            if store_history:
+                position = _position_values(key, item)
+                if position is not None:
+                    rows.append(position)
+
+    if animations or orphans:
+        # Устаревшие борта дочищает _prune_animations по сроку хранения:
+        # отсутствие маршрута в одном батче не должно сразу скрывать транспорт.
+        await _replace_animations(session, animations, orphans)
+    if store_history:
+        stats.positions = await _store_positions(session, rows)
+    if animation_retention_minutes > 0:
+        stats.animations_pruned = await _prune_animations(session, animation_retention_minutes)
+    stats.positions_pruned = await _prune_positions(session, positions_retention_days)
 
     return stats

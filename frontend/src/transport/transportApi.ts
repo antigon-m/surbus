@@ -39,3 +39,23 @@ export function loadStations(signal: AbortSignal) {
 export function loadRoutes(signal: AbortSignal) {
   return getList<Route>("/routes", signal).then(toRoutes);
 }
+
+/**
+ * Загрузить геометрию всех маршрутов одним запросом.
+ *
+ * Пакетный ответ `/api/v1/routes/geometry` заменяет десятки отдельных
+ * запросов `/routes/{id}`: схема движения и статистика нуждаются в геометрии
+ * всех маршрутов сразу. Возвращается карта «id маршрута → геометрия».
+ */
+export async function loadRouteGeometries(
+  signal: AbortSignal,
+): Promise<Map<number, RouteGeometry>> {
+  const payload = await get("/routes/geometry", signal);
+  if (!Array.isArray(payload)) throw new Error("Неожиданный ответ API");
+  const geometries = new Map<number, RouteGeometry>();
+  for (const detail of payload as RouteDetails[]) {
+    if (typeof detail.id === "number")
+      geometries.set(detail.id, toRouteGeometry(detail));
+  }
+  return geometries;
+}

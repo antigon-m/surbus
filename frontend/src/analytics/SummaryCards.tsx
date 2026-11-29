@@ -1,4 +1,11 @@
-import { Activity, BusFront, Clock3, Target } from "lucide-react";
+import {
+  Activity,
+  BusFront,
+  ChartNoAxesCombined,
+  CircleAlert,
+  Clock3,
+  Target,
+} from "lucide-react";
 import { percent } from "./format";
 import { tolerance } from "./metrics";
 import type { AnalyticsReport } from "./report";
@@ -23,27 +30,42 @@ export function SummaryCards({
       tone: "green",
     },
     {
-      label: "Среднее опоздание",
+      label: "Среднее отклонение",
       value: metrics.average === null ? "—" : decimal.format(metrics.average),
       unit: metrics.average === null ? "" : "мин",
-      meta: "Среди опоздавших прибытий",
+      meta: "По всем прибытиям",
       icon: Clock3,
       tone: "orange",
     },
     {
-      label: "Медиана опозданий",
+      label: "Медиана отклонения",
       value: metrics.median === null ? "—" : decimal.format(metrics.median),
       unit: metrics.median === null ? "" : "мин",
-      meta: "Среди опоздавших прибытий",
+      meta: "По всем прибытиям",
       icon: Activity,
       tone: "purple",
     },
     {
+      label: "Раньше графика",
+      value: metrics.early === null ? "—" : integer.format(metrics.early),
+      unit: metrics.early === null ? "" : "рейсов",
+      meta: `Доля ${percent(metrics.earlyRate)}`,
+      icon: ChartNoAxesCombined,
+      tone: "green",
+    },
+    {
       label: "Выпавшие рейсы",
       value: metrics.missed === null ? "—" : integer.format(metrics.missed),
-      meta: "Уникальные рейсы без прибытия",
+      meta: "Пропущено по расписанию",
       icon: BusFront,
       tone: "red",
+    },
+    {
+      label: "Без наблюдения GPS",
+      value: metrics.missing === null ? "—" : integer.format(metrics.missing),
+      meta: "Рейсы без меток на линии",
+      icon: CircleAlert,
+      tone: "orange",
     },
   ];
 

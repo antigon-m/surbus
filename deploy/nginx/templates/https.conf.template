@@ -1,0 +1,157 @@
+# ---------------------------------------------------------------
+# Служебные серверы: неизвестный Host/SNI отбрасывается.
+# ---------------------------------------------------------------
+server {
+    listen 80 default_server;
+    listen [::]:80 default_server;
+    server_name _;
+
+    return 444;
+}
+
+server {
+    listen 443 ssl http2 default_server;
+    listen [::]:443 ssl http2 default_server;
+    server_name _;
+
+    ssl_certificate     /etc/letsencrypt/live/${SURBUS_CERT_NAME}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${SURBUS_CERT_NAME}/privkey.pem;
+    include             /etc/nginx/snippets/ssl-params.conf;
+
+    return 444;
+}
+
+# ---------------------------------------------------------------
+# HTTP -> канонический HTTPS (www)
+# ---------------------------------------------------------------
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${SURBUS_DOMAIN} www.${SURBUS_DOMAIN};
+
+    access_log /var/log/nginx/surbus.access.log surbus_secure;
+
+    # ACME-проверка Let's Encrypt (обновление сертификата по HTTP).
+    location /.well-known/acme-challenge/ {
+        root /srv/certbot;
+    }
+
+    location / {
+        return 301 https://www.${SURBUS_DOMAIN}$request_uri;
+    }
+}
+
+# ---------------------------------------------------------------
+# Apex HTTPS -> www HTTPS
+# ---------------------------------------------------------------
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name ${SURBUS_DOMAIN};
+
+    access_log /var/log/nginx/surbus.access.log surbus_secure;
+
+    ssl_certificate     /etc/letsencrypt/live/${SURBUS_CERT_NAME}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${SURBUS_CERT_NAME}/privkey.pem;
+    include             /etc/nginx/snippets/ssl-params.conf;
+
+    include /etc/nginx/snippets/security-headers.conf;
+
+    return 301 https://www.${SURBUS_DOMAIN}$request_uri;
+}
+
+# ---------------------------------------------------------------
+# Основной сервер: статика фронтенда + прокси API по unix-сокету.
+# ---------------------------------------------------------------
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name www.${SURBUS_DOMAIN};
+
+    access_log /var/log/nginx/surbus.access.log surbus_secure;
+    error_log  /var/log/nginx/surbus.error.log warn;
+
+    ssl_certificate     /etc/letsencrypt/live/${SURBUS_CERT_NAME}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${SURBUS_CERT_NAME}/privkey.pem;
+    include             /etc/nginx/snippets/ssl-params.conf;
+
+    include /etc/nginx/snippets/security-headers.conf;
+
+    root  /srv/static;
+    index index.html;
+
+    # --- REST API и версионированные протокольные команды ---
+    location /api/ {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://unix:/run/surbus/api.sock:;
+    }
+
+    # --- Протокольные команды без префикса (getRoutes.php, login, ...) ---
+    location ~ ^/[A-Za-z0-9_]+\.php$ {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://unix:/run/surbus/api.sock:;
+    }
+
+    location ~ ^/(loadSystemWindows|getAddressByPosition|login|logout)$ {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://unix:/run/surbus/api.sock:;
+    }
+
+    # --- Служебные ресурсы FastAPI ---
+    location = /health {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://unix:/run/surbus/api.sock:;
+    }
+
+    location = /openapi.json {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://unix:/run/surbus/api.sock:;
+    }
+
+    location /docs {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://unix:/run/surbus/api.sock:;
+    }
+
+    location /redoc {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://unix:/run/surbus/api.sock:;
+    }
+
+    # --- Хэшированные ассеты Vite: долгий кэш ---
+    location /assets/ {
+        expires 1y;
+        try_files $uri =404;
+    }
+
+    # --- Тайлы карты: сначала локальная статика, затем OSM с кэшем ---
+    location /map-tiles/ {
+        expires 30d;
+        try_files $uri @osm_tiles;
+    }
+
+    location @osm_tiles {
+        rewrite ^/map-tiles/(.*)$ /$1 break;
+
+        proxy_pass https://tile.openstreetmap.org;
+        proxy_ssl_server_name on;
+        proxy_set_header Host tile.openstreetmap.org;
+        proxy_set_header User-Agent "SurbusTileCache/1.0 (+https://www.${SURBUS_DOMAIN})";
+
+        proxy_cache osm_tiles;
+        proxy_cache_valid 200 30d;
+        proxy_cache_lock on;
+        proxy_ignore_headers Cache-Control Expires Set-Cookie;
+        proxy_read_timeout 15s;
+    }
+
+    # index.html не кэшируем, чтобы деплой сразу подхватывал новый бандл.
+    location = /index.html {
+        expires -1;
+    }
+
+    # SPA-fallback: клиентский роутинг.
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

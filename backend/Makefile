@@ -1,4 +1,15 @@
-.PHONY: install run docker-up docker-down lint format test test-cov migrate revision reset-db db-check seed-demo
+.PHONY: install run run-tunneled docker-up docker-down lint format test test-cov migrate revision reset-db db-check seed-demo collect collect-once collect-tunneled collect-once-tunneled
+
+# Опции обёртки scripts.tunneled (нужны, только если VPN перекрывает прямой TCP
+# до удалённого PostgreSQL). Пример:
+#   make run-tunneled BIND_DEVICE=wlan0 BIND_ADDRESS=10.42.0.190
+BIND_DEVICE ?=
+BIND_ADDRESS ?=
+TUNNEL_FLAGS = $(if $(BIND_DEVICE),--bind-device $(BIND_DEVICE),) $(if $(BIND_ADDRESS),--bind-address $(BIND_ADDRESS),)
+
+# Docker-развёртывание описано в корне репозитория (один контейнер: nginx + API).
+ROOT_DIR := $(CURDIR)/..
+COMPOSE = docker compose -f "$(ROOT_DIR)/docker-compose.yml"
 
 install:
 	python -m pip install -e ".[dev]"
@@ -6,19 +17,22 @@ install:
 run:
 	uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
+run-tunneled:
+	python -m scripts.tunneled $(TUNNEL_FLAGS) -- uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+
 docker-up:
-	docker compose up -d --build
+	$(COMPOSE) up -d --build
 
 docker-down:
-	docker compose down
+	$(COMPOSE) down
 
 lint:
-	ruff check app tests
-	mypy app
+	ruff check app tests scripts
+	mypy app scripts
 
 format:
-	ruff format app tests
-	ruff check --fix app tests
+	ruff format app tests scripts
+	ruff check --fix app tests scripts
 
 test:
 	pytest
@@ -41,3 +55,15 @@ db-check:
 
 seed-demo:
 	python -m app.cli seed-demo
+
+collect:
+	python -m app.cli collect
+
+collect-once:
+	python -m app.cli collect --once
+
+collect-tunneled:
+	python -m scripts.tunneled $(TUNNEL_FLAGS) -- python -m app.cli collect
+
+collect-once-tunneled:
+	python -m scripts.tunneled $(TUNNEL_FLAGS) -- python -m app.cli collect --once
