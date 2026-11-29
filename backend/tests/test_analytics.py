@@ -6,12 +6,10 @@
 """
 
 import datetime as dt
-import io
 from collections.abc import AsyncIterator
 
 import pytest
 from httpx import AsyncClient
-from openpyxl import load_workbook
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.reference_schedule import ReferenceSchedule, ScheduleVariant, Season
