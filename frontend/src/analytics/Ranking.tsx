@@ -11,7 +11,23 @@ const groups = [
 ] as const;
 type RankingGroup = (typeof groups)[number][0];
 
-const limits = [5, 10, 20, 50] as const;
+const sorts = [
+  ["score", "Индекс"],
+  ["deviation", "|Отклонение|"],
+] as const;
+type SortMode = (typeof sorts)[number][0];
+
+const decimal = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
+
+function deviationLabel(value: number | null) {
+  if (value === null) return "—";
+  return `${value > 0 ? "+" : ""}${decimal.format(value)} мин`;
+}
+
+/** Модуль среднего отклонения: строки без данных уходят в конец. */
+function deviationKey(value: number | null) {
+  return value === null ? -1 : Math.abs(value);
+}
 
 export function Ranking({
   ranking,
@@ -24,6 +40,7 @@ export function Ranking({
 }) {
   const [group, setGroup] = useState<RankingGroup>("route");
   const [limit, setLimit] = useState<number>(10);
+  const [sortBy, setSortBy] = useState<SortMode>("score");
   const ranked = useMemo(() => {
     const items =
       group === "route"
@@ -36,32 +53,63 @@ export function Ranking({
     return items
       .flatMap((item) => {
         const stats = ranking[group].get(item.id);
-        return !stats || stats.score === null
-          ? []
-          : [{ ...item, score: stats.score, rate: stats.rate }];
+        if (!stats) return [];
+        if (sortBy === "score" && stats.score === null) return [];
+        return [
+          {
+            ...item,
+            score: stats.score,
+            rate: stats.rate,
+            average: stats.average ?? null,
+          },
+        ];
       })
-      .sort((a, b) => a.score - b.score)
+      .sort((a, b) =>
+        sortBy === "deviation"
+          ? deviationKey(b.average) - deviationKey(a.average) ||
+            (a.score ?? 101) - (b.score ?? 101)
+          : (a.score ?? 101) - (b.score ?? 101),
+      )
       .slice(0, limit);
-  }, [group, network, ranking, limit]);
+  }, [group, network, ranking, limit, sortBy]);
 
   return (
     <section className="panel ranking" id="ranking">
       <div className="panel-heading">
         <div>
           <h2>Рейтинг пунктуальности</h2>
-          <p>От меньшего индекса к большему</p>
+          <p>
+            {sortBy === "score"
+              ? "От меньшего индекса к большему"
+              : "От большего отклонения к меньшему"}
+          </p>
         </div>
         <div className="ranking-controls">
           <label className="ranking-limit">
-            <span>Показать</span>
-            <select
+            <span>Топ</span>
+            <input
+              type="number"
+              min={1}
+              max={100}
               value={limit}
-              onChange={(event) => setLimit(Number(event.target.value))}
+              onChange={(event) =>
+                setLimit(
+                  Math.min(100, Math.max(1, Number(event.target.value) || 1)),
+                )
+              }
               aria-label="Сколько позиций показывать"
+            />
+          </label>
+          <label className="ranking-limit">
+            <span>Сортировка</span>
+            <select
+              value={sortBy}
+              onChange={(event) => setSortBy(event.target.value as SortMode)}
+              aria-label="Порядок рейтинга"
             >
-              {limits.map((value) => (
-                <option key={value} value={value}>
-                  {value}
+              {sorts.map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
                 </option>
               ))}
             </select>
@@ -102,10 +150,19 @@ export function Ranking({
                   <span>{item.name}</span>
                   <small>{percent(item.rate)} в графике</small>
                 </span>
-                <strong title="Индекс пунктуальности">
-                  {item.score}
-                  <span className="rank-unit"> / 100</span>
-                </strong>
+                {sortBy === "deviation" ? (
+                  <strong
+                    className="rank-deviation"
+                    title="Среднее отклонение от плана"
+                  >
+                    {deviationLabel(item.average)}
+                  </strong>
+                ) : (
+                  <strong title="Индекс пунктуальности">
+                    {item.score}
+                    <span className="rank-unit"> / 100</span>
+                  </strong>
+                )}
                 <ArrowRight size={15} aria-hidden="true" />
               </button>
             </li>

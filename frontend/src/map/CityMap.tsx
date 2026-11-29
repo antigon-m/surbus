@@ -12,6 +12,7 @@ import type {
 import { fitMap } from "./fitMap";
 import { heatTones } from "./heatTones";
 import { MapDirectory } from "./MapDirectory";
+import { routesServingStop } from "./routesServingStop";
 import type { MapLayer, MapPanel } from "./types";
 import { cityBounds, useLeafletMap } from "./useLeafletMap";
 import { useMapViewport } from "./useMapViewport";
@@ -92,10 +93,7 @@ export function CityMap({
         : stops,
     [selectedStopIds, stops],
   );
-  const visibleRoutes =
-    selectedStop && routes.some((route) => route.stopIds !== null)
-      ? routes.filter((route) => route.stopIds?.includes(selectedStop.id))
-      : routes;
+  const visibleRoutes = routesServingStop(routes, selectedStop?.id);
   const routeColors = useMemo(
     () => new Map(routes.map(({ number, color }) => [number, color])),
     [routes],

@@ -6,6 +6,7 @@ import { defaultMonthId } from "../demo/months";
 import { useDemoNetwork } from "../demo/useDemoNetwork";
 import { createDemoFleet } from "../demo/vehicleSimulation";
 import { CityMap } from "../map/CityMap";
+import { routesServingStop } from "../map/routesServingStop";
 import type { MapLayer, MapPanel } from "../map/types";
 import { useLiveVehicles } from "../transport/useLiveVehicles";
 import { useTransportNetwork } from "../transport/useTransportNetwork";
@@ -118,15 +119,22 @@ function TransportMap({
     partId,
     routeId,
     stopId,
+    directionId: selectedDirection?.id ?? "",
+    directionLabel: selectedDirection?.label,
     source: demo ? "demo" : analyticsSourcePreference,
     enabled: showStatistics,
   });
   const selectedStop = mapNetwork.stops.find(
     (stop) => String(stop.id) === stopId,
   );
+  const routesForStop = useMemo(
+    () => routesServingStop(mapRoutes, selectedStop?.id),
+    [mapRoutes, selectedStop],
+  );
   const scope =
     [
       selectedRoute && `Маршрут №${selectedRoute.number}`,
+      selectedDirection?.label,
       selectedStop && (selectedStop.label ?? selectedStop.name),
     ]
       .filter(Boolean)
@@ -152,14 +160,32 @@ function TransportMap({
     setDirection(id);
   }
 
+  const selectStop = useCallback(
+    (id: string) => {
+      const stop = id
+        ? mapNetwork.stops.find((item) => String(item.id) === id)
+        : undefined;
+      if (
+        stop &&
+        selectedRoute?.stopIds &&
+        !selectedRoute.stopIds.includes(stop.id)
+      ) {
+        setRoute("");
+        setDirection("");
+      }
+      setStop(id);
+    },
+    [mapNetwork.stops, selectedRoute],
+  );
+
   const selectMapObject = useCallback(
     (group: Group, id: string) => {
       if (group === "route") selectRoute(id);
-      else setStop(id);
+      else selectStop(id);
       setDirectoryMode(group);
       setPanel("objects");
     },
-    [selectRoute],
+    [selectRoute, selectStop],
   );
 
   const closePanel = useCallback(() => setPanel(null), []);
@@ -185,11 +211,7 @@ function TransportMap({
 
   function openRankedItem(group: Group, id: number) {
     if (group === "route") selectRoute(String(id));
-    else {
-      if (selectedDirection && !selectedDirection.stopIds.includes(id))
-        setDirection("");
-      setStop(String(id));
-    }
+    else selectStop(String(id));
     setMatrixMode(group);
   }
 
@@ -267,7 +289,7 @@ function TransportMap({
           partId={partId}
           routeId={routeId}
           stopId={stopId}
-          routes={mapRoutes}
+          routes={routesForStop}
           stops={availableStops}
           directions={selectedRoute?.directions ?? []}
           directionId={selectedDirection?.id ?? ""}
@@ -276,7 +298,7 @@ function TransportMap({
           onPart={setPart}
           onRoute={selectRoute}
           onDirection={selectDirection}
-          onStop={setStop}
+          onStop={selectStop}
           onReset={reset}
           onClose={closePanel}
         />
@@ -299,6 +321,7 @@ function TransportMap({
             matrixMode={matrixMode}
             routeId={routeId}
             stopId={stopId}
+            directionId={selectedDirection?.id ?? ""}
             onClose={closePanel}
             onMonth={setMonth}
             dayType={dayType}

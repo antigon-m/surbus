@@ -123,6 +123,7 @@ class _Visit:
 
     device_code: str
     rid: int
+    srid: int
     station_id: int
     nav_time: dt.datetime
 
@@ -145,6 +146,7 @@ class _Sample:
     """Одно прибытие относительно ожидаемой нормы."""
 
     rid: int
+    srid: int
     station_id: int
     month: str
     day: int
@@ -185,6 +187,7 @@ class _Analysis:
     visits: int
     samples: list[_Sample]
     expectations: list[_Expectation]
+    expectations_known: bool
     defects: _Defects
     truncated: bool
 
@@ -200,9 +203,28 @@ class _CarrierAccumulator:
 
 
 _Schedules = dict[tuple[int, int], dict[str, list[int]]]
+_StationsBySubroute = dict[int, frozenset[int]]
 _VisitsKey = tuple[str, str, int | None]
-_VisitsValue = tuple[int, list[_Visit], _Schedules, _Defects, bool]
-_OverviewKey = tuple[str, str, str, str, str, str, int | None, int | None, int]
+_VisitsValue = tuple[
+    int,
+    list[_Visit],
+    _Schedules,
+    _Defects,
+    _StationsBySubroute,
+    bool,
+]
+_OverviewKey = tuple[
+    str,
+    str,
+    str,
+    str,
+    str,
+    str,
+    int | None,
+    int | None,
+    int | None,
+    int,
+]
 _TripsKey = tuple[
     str,
     str,
@@ -213,6 +235,7 @@ _TripsKey = tuple[
     int,
     str,
     str,
+    int | None,
     int | None,
     int | None,
 ]
@@ -259,6 +282,7 @@ class AnalyticsService:
             data.part_id,
             data.route_id,
             data.stop_id,
+            data.subroute_id,
             lookback,
         )
         cached = _OVERVIEW_CACHE.get(key)
@@ -271,6 +295,7 @@ class AnalyticsService:
             since=since,
             until=until,
             route_id=data.route_id,
+            subroute_id=data.subroute_id,
             day_type=data.day_type,
             part_id=data.part_id,
         )
@@ -281,6 +306,7 @@ class AnalyticsService:
             if sample.month == month_key
             and (data.route_id is None or sample.rid == data.route_id)
             and (data.stop_id is None or sample.station_id == data.stop_id)
+            and (data.subroute_id is None or sample.srid == data.subroute_id)
         ]
         expectations = [
             expectation
@@ -303,6 +329,7 @@ class AnalyticsService:
                 part_id=data.part_id,
                 route_id=data.route_id,
                 stop_id=data.stop_id,
+                subroute_id=data.subroute_id,
             ),
             meta=AnalyticsMeta(
                 positions=analysis.positions,
@@ -316,7 +343,7 @@ class AnalyticsService:
                 plan_sources=plan_sources,
             ),
             points=self._points(analysis.samples, months, month_key),
-            summary=self._summary(selected, expectations),
+            summary=self._summary(selected, expectations, analysis.expectations_known),
             intervals=self._intervals(selected),
             ranking=self._ranking(selected),
             carriers=self._carriers(selected, routes),
@@ -345,6 +372,7 @@ class AnalyticsService:
             data.part_id,
             data.route_id,
             data.stop_id,
+            data.subroute_id,
         )
         cached = _TRIPS_CACHE.get(key)
         if cached is not None:
@@ -354,6 +382,7 @@ class AnalyticsService:
             since=since,
             until=until,
             route_id=data.route_id,
+            subroute_id=data.subroute_id,
             day_type=data.day_type,
             part_id=data.part_id,
         )
@@ -364,6 +393,7 @@ class AnalyticsService:
             and sample.day == data.day
             and (data.route_id is None or sample.rid == data.route_id)
             and (data.stop_id is None or sample.station_id == data.stop_id)
+            and (data.subroute_id is None or sample.srid == data.subroute_id)
             and (sample.rid == data.id if data.group == "route" else sample.station_id == data.id)
         ]
         selected.sort(key=lambda sample: (sample.plan, sample.station_id, sample.rid))
@@ -392,34 +422,83 @@ class AnalyticsService:
         _TRIPS_CACHE.put(key, result, self._settings.cache_ttl_s)
         return result
 
+    async def labels(self) -> tuple[dict[int, str], dict[int, str]]:
+        """Подписи маршрутов и остановок для выгрузки отчёта."""
+
+        routes = await self._repository.fetch_routes()
+        stations = await self._repository.fetch_stations()
+        return (
+            {route.id: self._route_label(route) for route in routes},
+            {station.id: station.name for station in stations},
+        )
+
+    @staticmethod
+    def _route_label(route: RouteRow) -> str:
+        """Подпись маршрута: номер и название без повторов."""
+
+        number = f"№{route.number}"
+        name = " ".join(route.name.split())
+        if name and name.casefold() not in {
+            route.number.casefold(),
+            number.casefold(),
+        }:
+            return f"{number} · {name}"
+        return number
+
     async def _analyze(
         self,
         *,
         since: dt.datetime,
         until: dt.datetime,
         route_id: int | None,
+        subroute_id: int | None,
         day_type: str,
         part_id: str,
     ) -> _Analysis:
-        """Построить посещения, норму прибытия и счётчики дефектов."""
+        """Построить посещения, норму прибытия и счётчики дефектов.
 
-        positions, visits, schedules, defects, truncated = await self._load_visits(
+        При выборе направления посещения ограничиваются метками этого
+        подмаршрута. Плановое расписание портала задано для маршрута целиком и
+        не различает направления, поэтому выпавшие рейсы в режиме направления
+        не считаются: их число было бы завышено вдвое.
+        """
+
+        (
+            positions,
+            visits,
+            schedules,
+            defects,
+            stations_by_subroute,
+            truncated,
+        ) = await self._load_visits(
             since=since,
             until=until,
             route_id=route_id,
         )
-        samples, expectations = self._build_samples(visits, schedules, since, until)
+        allowed: frozenset[int] | None = None
+        expectations_known = True
+        if subroute_id is not None:
+            visits = [visit for visit in visits if visit.srid == subroute_id]
+            allowed = stations_by_subroute.get(subroute_id, frozenset())
+            expectations_known = False
+
+        samples, expectations = self._build_samples(
+            visits, schedules, since, until, allowed_stations=allowed
+        )
         return _Analysis(
             positions=positions,
             visits=len(visits),
             samples=[
                 sample for sample in samples if self._matches_sample(sample, day_type, part_id)
             ],
-            expectations=[
+            expectations=[]
+            if not expectations_known
+            else [
                 expectation
                 for expectation in expectations
                 if self._matches_expectation(expectation, day_type, part_id)
             ],
+            expectations_known=expectations_known,
             defects=defects,
             truncated=truncated,
         )
@@ -453,7 +532,17 @@ class AnalyticsService:
         stops = await self._stop_index({row.srid for row in rows})
         visits, defects = self._detect_visits(rows, stops)
         schedules = await self._schedule_index({row.rid for row in rows})
-        value: _VisitsValue = (len(rows), visits, schedules, defects, truncated)
+        stations_by_subroute = {
+            srid: frozenset(stop.station_id for stop in ring.stops) for srid, ring in stops.items()
+        }
+        value: _VisitsValue = (
+            len(rows),
+            visits,
+            schedules,
+            defects,
+            stations_by_subroute,
+            truncated,
+        )
         _VISITS_CACHE.put(key, value, self._settings.cache_ttl_s)
         return value
 
@@ -564,6 +653,7 @@ class AnalyticsService:
                     _Visit(
                         device_code=device_code,
                         rid=current.rid,
+                        srid=srid,
                         station_id=station_id,
                         nav_time=observed_at,
                     )
@@ -738,22 +828,34 @@ class AnalyticsService:
         schedules: _Schedules,
         since: dt.datetime,
         until: dt.datetime,
+        *,
+        allowed_stations: frozenset[int] | None = None,
     ) -> tuple[list[_Sample], list[_Expectation]]:
-        """Построить отклонения от нормы и перечень пропущенных рейсов."""
+        """Построить отклонения от нормы и перечень пропущенных рейсов.
+
+        ``allowed_stations`` ограничивает плановые пары остановками выбранного
+        направления, чтобы в режиме фильтра по подмаршруту не подмешивались
+        нормы с чужих участков маршрута.
+        """
+
+        if allowed_stations is not None:
+            schedules = {
+                pair: value for pair, value in schedules.items() if pair[1] in allowed_stations
+            }
 
         days = self._window_dates(since, until)
-        by_pair: dict[tuple[int, int], dict[dt.date, list[dt.datetime]]] = {}
-        grouped: dict[tuple[int, int, str], dict[int, list[dt.datetime]]] = {}
+        by_pair: dict[tuple[int, int], dict[dt.date, list[tuple[dt.datetime, int]]]] = {}
+        grouped: dict[tuple[int, int, int, str], dict[int, list[dt.datetime]]] = {}
         route_days: set[tuple[int, dt.date]] = set()
 
         for visit in visits:
             local = self._local(visit.nav_time)
             by_pair.setdefault((visit.rid, visit.station_id), {}).setdefault(
                 local.date(), []
-            ).append(local)
+            ).append((local, visit.srid))
             route_days.add((visit.rid, local.date()))
             month = f"{local.year:04d}-{local.month:02d}"
-            grouped.setdefault((visit.rid, visit.station_id, month), {}).setdefault(
+            grouped.setdefault((visit.rid, visit.station_id, visit.srid, month), {}).setdefault(
                 local.day, []
             ).append(local)
 
@@ -772,14 +874,18 @@ class AnalyticsService:
 
     def _median_samples(
         self,
-        grouped: dict[tuple[int, int, str], dict[int, list[dt.datetime]]],
+        grouped: dict[tuple[int, int, int, str], dict[int, list[dt.datetime]]],
         scheduled_pairs: set[tuple[int, int]],
     ) -> list[_Sample]:
-        """Посчитать отклонения от медианного интервала по месяцам."""
+        """Посчитать отклонения от медианного интервала по месяцам.
+
+        Группировка включает подмаршрут: два направления одного маршрута на
+        общей остановке не должны размывать медиану фактических интервалов.
+        """
 
         settings = self._settings
         samples: list[_Sample] = []
-        for (rid, station_id, month), days in grouped.items():
+        for (rid, station_id, srid, month), days in grouped.items():
             if (rid, station_id) in scheduled_pairs:
                 continue
             pairs: list[tuple[dt.datetime, dt.datetime, int]] = []
@@ -803,6 +909,7 @@ class AnalyticsService:
                 samples.append(
                     _Sample(
                         rid=rid,
+                        srid=srid,
                         station_id=station_id,
                         month=month,
                         day=current.day,
@@ -820,7 +927,7 @@ class AnalyticsService:
     def _schedule_samples(
         self,
         schedules: _Schedules,
-        by_pair: dict[tuple[int, int], dict[dt.date, list[dt.datetime]]],
+        by_pair: dict[tuple[int, int], dict[dt.date, list[tuple[dt.datetime, int]]]],
         route_days: set[tuple[int, dt.date]],
         days: list[dt.date],
         expectations: list[_Expectation],
@@ -839,15 +946,16 @@ class AnalyticsService:
                 if not plans:
                     continue
                 observed = sorted(
-                    moment.hour * 60 + moment.minute for moment in observed_by_day.get(date, [])
+                    (moment.hour * 60 + moment.minute, srid)
+                    for moment, srid in observed_by_day.get(date, [])
                 )
                 used = [False] * len(observed)
                 month = f"{date.year:04d}-{date.month:02d}"
-                matched: list[tuple[int, int]] = []
+                matched: list[tuple[int, int, int]] = []
                 for plan in plans:
                     best = -1
                     best_diff = 0
-                    for index, minute in enumerate(observed):
+                    for index, (minute, _srid) in enumerate(observed):
                         if used[index]:
                             continue
                         diff = minute - plan
@@ -870,11 +978,12 @@ class AnalyticsService:
                         )
                         continue
                     used[best] = True
-                    matched.append((plan, observed[best]))
+                    minute, srid = observed[best]
+                    matched.append((plan, minute, srid))
 
                 matched.sort()
                 previous_minute: int | None = None
-                for plan, minute in matched:
+                for plan, minute, srid in matched:
                     interval_s = (
                         (minute - previous_minute) * 60
                         if previous_minute is not None
@@ -885,6 +994,7 @@ class AnalyticsService:
                     samples.append(
                         _Sample(
                             rid=rid,
+                            srid=srid,
                             station_id=station_id,
                             month=month,
                             day=date.day,
@@ -939,8 +1049,14 @@ class AnalyticsService:
         self,
         samples: list[_Sample],
         expectations: list[_Expectation],
+        expectations_known: bool = True,
     ) -> AnalyticsSummary:
-        """Свести показатели отчёта по выбранному периоду."""
+        """Свести показатели отчёта по выбранному периоду.
+
+        ``expectations_known`` выключается в режиме фильтра по направлению:
+        расписание задано для маршрута целиком, и посчитать выпавшие рейсы
+        одного направления по нему нельзя.
+        """
 
         count = len(samples)
         tails = [
@@ -950,8 +1066,8 @@ class AnalyticsService:
             )
             for threshold in (15, 20, 30)
         ]
-        scheduled = bool(expectations) or any(
-            sample.source == _SOURCE_SCHEDULE for sample in samples
+        scheduled = expectations_known and (
+            bool(expectations) or any(sample.source == _SOURCE_SCHEDULE for sample in samples)
         )
         missed: int | None = None
         missing: int | None = None
@@ -1156,7 +1272,7 @@ class AnalyticsService:
 
     @staticmethod
     def _aggregate(samples: list[_Sample]) -> AnalyticsCounts:
-        """Свести долю прибытий в допуске и индекс по группе."""
+        """Свести долю прибытий в допуске, индекс и среднее отклонение."""
 
         count = len(samples)
         if count == 0:
@@ -1173,6 +1289,7 @@ class AnalyticsService:
             count=count,
             rate=rate,
             score=max(0, round(rate - over_ten / count * 50)),
+            average=round(statistics.fmean(sample.deviation for sample in samples), 1),
         )
 
     def _matches_sample(self, sample: _Sample, day_type: str, part_id: str) -> bool:

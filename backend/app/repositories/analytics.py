@@ -53,10 +53,11 @@ class RouteStationRow(NamedTuple):
 
 
 class RouteRow(NamedTuple):
-    """Сведения о маршруте, нужные для группировки по перевозчикам."""
+    """Сведения о маршруте для группировки и подписей выгрузки."""
 
     id: int
     number: str
+    name: str
     company_name: str | None
 
 
@@ -166,6 +167,7 @@ class AnalyticsRepository:
         statement = select(
             Route.id,
             Route.number,
+            Route.name,
             Route.company_name,
         ).order_by(Route.id.asc())
         return [RouteRow(*row) for row in await self._session.execute(statement)]

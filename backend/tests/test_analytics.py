@@ -6,15 +6,18 @@
 """
 
 import datetime as dt
+import io
 from collections.abc import AsyncIterator
 
 import pytest
 from httpx import AsyncClient
+from openpyxl import load_workbook
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.reference_schedule import ReferenceSchedule, ScheduleVariant, Season
 from app.db.models.route import Route, RouteStation, RouteSubroute
 from app.db.models.station import Station
+from app.db.models.station_forecast import StationForecast
 from app.db.models.vehicle_position import VehiclePosition
 from app.services.analytics_cache import TTLCache
 
@@ -22,6 +25,9 @@ pytestmark = pytest.mark.anyio
 
 OVERVIEW_ENDPOINT = "/api/v1/analytics/overview"
 TRIPS_ENDPOINT = "/api/v1/analytics/trips"
+EXPORT_CSV_ENDPOINT = "/api/v1/analytics/export.csv"
+EXPORT_XLSX_ENDPOINT = "/api/v1/analytics/export.xlsx"
+REALTIME_ENDPOINT = "/api/v1/analytics/realtime"
 
 STATION_ONE = (61.0, 73.0)
 STATION_TWO = (61.1, 73.1)
@@ -637,3 +643,244 @@ def test_ttl_cache_expires_and_evicts() -> None:
     assert cache.get("b") == 2
     assert cache.get("c") == 3
     assert cache.get("a") is None
+
+
+async def test_counts_expose_average_deviation(
+    client: AsyncClient,
+    session: AsyncSession,
+    reference: None,
+) -> None:
+    """Агрегаты содержат среднее отклонение — оно нужно для сортировки по |откл.|."""
+
+    session.add_all(_visits_to_station_one())
+    await session.commit()
+
+    body = (await client.get(OVERVIEW_ENDPOINT, params={"month": "2026-11"})).json()
+
+    # Отклонения −5, 0 и +20 мин дают среднее 5.0.
+    assert body["ranking"]["route"]["1"]["average"] == 5.0
+    assert body["ranking"]["stop"]["1"]["average"] == 5.0
+    assert body["cells"]["route"]["34"]["average"] == 5.0
+
+
+async def test_overview_filters_by_subroute(
+    client: AsyncClient,
+    session: AsyncSession,
+    reference: None,
+) -> None:
+    """Фильтр направления считает прибытия только выбранного подмаршрута."""
+
+    session.add(RouteSubroute(id=101, route_id=1, name="Обратный"))
+    for name, lat, lng in (
+        ("Улица Ленина", *STATION_ONE),
+        ("Площадь", *STATION_TWO),
+    ):
+        session.add(
+            RouteStation(
+                subroute_id=101,
+                name=name,
+                description="",
+                lat=lat,
+                lng=lng,
+                direction=0,
+            )
+        )
+    await session.commit()
+
+    base = dt.datetime(2026, 11, 2, 5, 0)
+    session.add_all(
+        [
+            _position(index + 1, base + dt.timedelta(minutes=offset), device="dev-a")
+            for index, offset in enumerate((0, 10, 25, 60))
+        ]
+    )
+    session.add_all(
+        [
+            _position(index + 10, base + dt.timedelta(minutes=offset), device="dev-b", srid=101)
+            for index, offset in enumerate((5, 35))
+        ]
+    )
+    await session.commit()
+
+    combined = await client.get(OVERVIEW_ENDPOINT, params={"month": "2026-11"})
+    forward = await client.get(
+        OVERVIEW_ENDPOINT,
+        params={"month": "2026-11", "subrouteId": 100},
+    )
+    backward = await client.get(
+        OVERVIEW_ENDPOINT,
+        params={"month": "2026-11", "subrouteId": 101},
+    )
+
+    # 3 интервала прямого направления и 1 обратного.
+    assert combined.json()["meta"]["samples"] == 4
+    assert forward.json()["meta"]["samples"] == 3
+    assert backward.json()["meta"]["samples"] == 1
+    assert forward.json()["period"]["subrouteId"] == 100
+    # Расписание не различает направления — выпавшие рейсы не считаются.
+    assert forward.json()["summary"]["missed"] is None
+
+
+async def test_export_csv_mirrors_report(
+    client: AsyncClient,
+    session: AsyncSession,
+    reference: None,
+) -> None:
+    """CSV повторяет отчёт и отдаётся как файл с подписями."""
+
+    session.add_all(_visits_to_station_one())
+    await session.commit()
+
+    response = await client.get(EXPORT_CSV_ENDPOINT, params={"month": "2026-11"})
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    assert "attachment" in response.headers["content-disposition"]
+
+    text = response.content.decode("utf-8-sig")
+    assert "Сводка" in text
+    assert "Среднее отклонение, мин" in text
+    assert "№1 · Маршрут 1" in text
+    assert "Улица Ленина" in text
+
+
+async def test_export_xlsx_has_sheets(
+    client: AsyncClient,
+    session: AsyncSession,
+    reference: None,
+) -> None:
+    """XLSX — книга с отдельным листом на каждую таблицу отчёта."""
+
+    session.add_all(_visits_to_station_one())
+    await session.commit()
+
+    response = await client.get(EXPORT_XLSX_ENDPOINT, params={"month": "2026-11"})
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == (
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+
+    workbook = load_workbook(io.BytesIO(response.content))
+    expected = {"Параметры", "Сводка", "Маршруты", "Остановки", "Перевозчики", "Часы", "Дефекты"}
+    assert expected <= set(workbook.sheetnames)
+    assert workbook["Сводка"]["A1"].value == "Показатель"
+
+
+def _forecast(
+    station_id: int,
+    *,
+    updated_at: dt.datetime,
+    arrival: int = 300,
+    route_id: int = 1,
+    subroute_id: int = 100,
+) -> StationForecast:
+    """Собрать строку прогноза прибытия с заданным временем получения."""
+
+    return StationForecast(
+        station_id=station_id,
+        device_code="dev-f",
+        route_id=route_id,
+        route_short_name="1",
+        route_name="Маршрут 1",
+        route_number="1",
+        route_type_id=1,
+        subroute_id=subroute_id,
+        last_station="Начальная",
+        where_go="Конечная",
+        arrival_time_in_sec=arrival,
+        type_id=1,
+        vehicle_tag_ids=[],
+        updated_at=updated_at,
+    )
+
+
+async def test_realtime_without_schedule_has_no_deviation(
+    client: AsyncClient,
+    session: AsyncSession,
+    reference: None,
+) -> None:
+    """Без расписания прогноз отдаётся без плана и отклонения."""
+
+    session.add(_forecast(1, updated_at=dt.datetime.now(dt.UTC) - dt.timedelta(minutes=5)))
+    await session.commit()
+
+    response = await client.get(REALTIME_ENDPOINT)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["source"] == "station_forecasts"
+    assert body["available"] is True
+    assert body["forecasts"] == 1
+    assert body["stale"] == 0
+    item = body["items"][0]
+    assert item["plan"] is None
+    assert item["deviation"] is None
+    assert item["status"] is None
+    assert item["arrivalInSec"] == 300
+
+
+async def test_realtime_matches_forecast_with_schedule(
+    client: AsyncClient,
+    session: AsyncSession,
+    reference: None,
+) -> None:
+    """Прогноз сопоставляется с ближайшим плановым временем расписания."""
+
+    now = dt.datetime.now(dt.UTC).replace(second=0, microsecond=0)
+    updated = now - dt.timedelta(minutes=10)
+    predicted = (updated + dt.timedelta(hours=5)).replace(tzinfo=None) + dt.timedelta(minutes=10)
+    day_type_name = "weekends" if predicted.weekday() >= 5 else "weekdays"
+    plan_time = _plan(predicted.hour, predicted.minute)
+
+    day_type = DayType(name=day_type_name)
+    trip = Trip()
+    session.add_all([day_type, trip])
+    await session.flush()
+    variant = TripVariant(
+        route_id=1,
+        trip_id=trip.id,
+        day_type_id=day_type.id,
+        start_time=plan_time,
+    )
+    session.add(variant)
+    await session.flush()
+    session.add(ReferenceSchedule(trip_id=variant.id, station_id=1, time=plan_time))
+    session.add(_forecast(1, updated_at=updated, arrival=600))
+    await session.commit()
+
+    body = (await client.get(REALTIME_ENDPOINT, params={"windowMinutes": 60})).json()
+
+    item = body["items"][0]
+    assert item["plan"] == predicted.hour * 60 + predicted.minute
+    assert item["deviation"] == 0
+    assert item["status"] == "onTime"
+
+
+async def test_realtime_skips_stale_and_filters_route(
+    client: AsyncClient,
+    session: AsyncSession,
+    reference: None,
+) -> None:
+    """Устаревшие прогнозы исключаются, фильтр по маршруту работает."""
+
+    now = dt.datetime.now(dt.UTC)
+    session.add_all(
+        [
+            _forecast(1, updated_at=now - dt.timedelta(hours=3)),
+            _forecast(2, updated_at=now - dt.timedelta(minutes=2), route_id=2, subroute_id=200),
+        ]
+    )
+    await session.commit()
+
+    body = (await client.get(REALTIME_ENDPOINT, params={"windowMinutes": 30})).json()
+    assert body["available"] is True
+    assert body["forecasts"] == 1
+    assert body["stale"] == 1
+
+    by_route = (
+        await client.get(REALTIME_ENDPOINT, params={"windowMinutes": 30, "routeId": 2})
+    ).json()
+    assert by_route["forecasts"] == 1
+    assert by_route["stale"] == 0
+    assert by_route["items"][0]["routeId"] == 2

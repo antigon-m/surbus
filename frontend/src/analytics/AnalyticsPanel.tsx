@@ -1,16 +1,18 @@
 import "./analytics.css";
-import { Gauge, X } from "lucide-react";
+import { Download, Gauge, X } from "lucide-react";
 import { useMemo, useRef } from "react";
 import type { MapNetwork } from "../transport/model";
 import { Carriers } from "./Carriers";
 import { Diagnostics } from "./Diagnostics";
 import { months } from "../demo/months";
 import { makeNetworkTrips } from "../demo/trips";
+import { planLabel } from "./format";
 import { tripFilter } from "./period";
-import { fetchTrips } from "./real";
+import { exportHref, fetchTrips } from "./real";
 import { useAnalyticsReport } from "./useAnalyticsReport";
 import type { Group, TripSelection } from "./model";
 import { Ranking } from "./Ranking";
+import { Realtime } from "./Realtime";
 import { Matrix } from "./ServiceMatrix";
 import { SummaryCards } from "./SummaryCards";
 import { Trend } from "./Trend";
@@ -26,6 +28,7 @@ export function AnalyticsPanel({
   matrixMode,
   routeId,
   stopId,
+  directionId,
   dayType,
   partId,
   onClose,
@@ -43,6 +46,7 @@ export function AnalyticsPanel({
   matrixMode: Group;
   routeId: string;
   stopId: string;
+  directionId: string;
   dayType: string;
   partId: string;
   onClose: () => void;
@@ -94,12 +98,24 @@ export function AnalyticsPanel({
               partId,
               routeId,
               stopId,
+              subrouteId: directionId,
               day,
               group,
               id,
             })
         : undefined,
-    [realReport, monthId, dayType, partId, routeId, stopId],
+    [realReport, monthId, dayType, partId, routeId, stopId, directionId],
+  );
+  const exportQuery = useMemo(
+    () => ({
+      month: monthId,
+      dayType,
+      partId,
+      routeId,
+      stopId,
+      subrouteId: directionId,
+    }),
+    [monthId, dayType, partId, routeId, stopId, directionId],
   );
 
   function getTrips(group: Group, id: number, day: number) {
@@ -149,6 +165,51 @@ export function AnalyticsPanel({
         </p>
       ) : (
         <div className="analytics-content">
+          <div className="analytics-toolbar">
+            <div className="analytics-toolbar-text">
+              <strong>Выгрузка отчёта</strong>
+              <span>CSV или XLSX с текущими фильтрами</span>
+            </div>
+            <div className="analytics-export">
+              {realReport ? (
+                <>
+                  <a
+                    className="analytics-export-link"
+                    href={exportHref("csv", exportQuery)}
+                    download
+                  >
+                    <Download size={15} aria-hidden="true" /> Скачать CSV
+                  </a>
+                  <a
+                    className="analytics-export-link"
+                    href={exportHref("xlsx", exportQuery)}
+                    download
+                  >
+                    <Download size={15} aria-hidden="true" /> Скачать XLSX
+                  </a>
+                </>
+              ) : (
+                <>
+                  <button
+                    className="analytics-export-link"
+                    type="button"
+                    disabled
+                    title="Выгрузка доступна, когда панель показывает реальные данные портала"
+                  >
+                    <Download size={15} aria-hidden="true" /> CSV
+                  </button>
+                  <button
+                    className="analytics-export-link"
+                    type="button"
+                    disabled
+                    title="Выгрузка доступна, когда панель показывает реальные данные портала"
+                  >
+                    <Download size={15} aria-hidden="true" /> XLSX
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
           <div className="analytics-summary">
             <div>
               <strong>{scope}</strong>
@@ -156,6 +217,21 @@ export function AnalyticsPanel({
                 {realReport ? "Данные портала (GPS)" : "Демо-статистика"} ·{" "}
                 {periodLabel}
               </p>
+              <div className="analytics-badges">
+                <span
+                  className={`analytics-badge ${realReport ? "real" : "demo"}`}
+                >
+                  {realReport ? "Реальные данные (GPS)" : "Демо-данные"}
+                </span>
+                <span
+                  className={`analytics-badge ${report.planSources.includes("schedule") ? "plan" : "median"}`}
+                  title={`Источник нормы: ${planLabel(report.planSources)}`}
+                >
+                  {report.planSources.includes("schedule")
+                    ? "План = расписание"
+                    : "План = медиана фактических интервалов"}
+                </span>
+              </div>
               {analytics.fallback && (
                 <p>Реальных наблюдений пока нет — показана демо-статистика.</p>
               )}
@@ -164,14 +240,19 @@ export function AnalyticsPanel({
               )}
               {incomplete && <p>Часть маршрутов отсутствует в расчёте.</p>}
             </div>
-            <a href="#diagnostics" className="analytics-score">
-              <Gauge size={17} aria-hidden="true" />
-              <span>
-                Индекс <strong>{report.summary.score ?? "—"} / 100</strong>
-              </span>
-            </a>
+            <div className="analytics-summary-side">
+              <a href="#diagnostics" className="analytics-score">
+                <Gauge size={17} aria-hidden="true" />
+                <span>
+                  Индекс <strong>{report.summary.score ?? "—"} / 100</strong>
+                </span>
+              </a>
+            </div>
           </div>
           <SummaryCards metrics={report.summary} />
+          {(realReport || analytics.fallback) && (
+            <Realtime routeId={routeId} network={network} />
+          )}
           <div className="analysis-grid">
             <Trend
               points={report.points}

@@ -29,6 +29,7 @@ from app.repositories.vehicle_position import VehiclePositionRepository
 from app.repositories.web_claim import WebClaimRepository, WebClaimVoteRepository
 from app.services.address import AddressService
 from app.services.analytics import AnalyticsService
+from app.services.analytics_realtime import RealtimeForecastService
 from app.services.auth import AuthService
 from app.services.controller import ControllerAuthorizer
 from app.services.news import NewsService
@@ -199,6 +200,16 @@ def get_reference_schedule_service(
     return ReferenceScheduleService(ReferenceScheduleRepository(session))
 
 
+def get_realtime_service(session: SessionDep) -> RealtimeForecastService:
+    """Создать сервис сверки прогнозов прибытия с расписанием."""
+
+    return RealtimeForecastService(
+        StationForecastRepository(session),
+        AnalyticsRepository(session),
+        settings.ANALYTICS,
+    )
+
+
 ControllerAuthorizerDep = Annotated[
     ControllerAuthorizer,
     Depends(get_controller_authorizer),
@@ -290,4 +301,8 @@ AnalyticsServiceDep = Annotated[
 ReferenceScheduleServiceDep = Annotated[
     ReferenceScheduleService,
     Depends(get_reference_schedule_service),
+]
+RealtimeServiceDep = Annotated[
+    RealtimeForecastService,
+    Depends(get_realtime_service),
 ]

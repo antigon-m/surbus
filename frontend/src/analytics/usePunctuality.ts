@@ -16,6 +16,8 @@ export function usePunctuality({
   partId,
   routeId,
   stopId,
+  directionId,
+  directionLabel,
   source,
   enabled,
 }: Period & {
@@ -25,6 +27,8 @@ export function usePunctuality({
   monthId: string;
   routeId: string;
   stopId: string;
+  directionId: string;
+  directionLabel?: string;
   source: AnalyticsSource;
   enabled: boolean;
 }) {
@@ -40,9 +44,16 @@ export function usePunctuality({
   const realQuery = useMemo(
     () =>
       dataReady && source !== "demo"
-        ? { month: monthId, dayType, partId, routeId, stopId }
+        ? {
+            month: monthId,
+            dayType,
+            partId,
+            routeId,
+            stopId,
+            subrouteId: directionId,
+          }
         : null,
-    [dataReady, source, monthId, dayType, partId, routeId, stopId],
+    [dataReady, source, monthId, dayType, partId, routeId, stopId, directionId],
   );
   const real = useRealAnalytics(realQuery);
   const realResult = real.status === "ready" ? real.result : undefined;
@@ -99,6 +110,7 @@ export function usePunctuality({
     monthLabel,
     dayType === "weekdays" ? "будни" : dayType === "weekends" ? "выходные" : "",
     part?.label,
+    directionLabel,
   ]
     .filter(Boolean)
     .join(" · ");

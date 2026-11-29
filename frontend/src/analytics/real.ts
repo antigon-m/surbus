@@ -17,12 +17,17 @@ export interface AnalyticsQuery {
   partId: string;
   routeId: string;
   stopId: string;
+  subrouteId: string;
 }
+
+/** Формат выгрузки отчёта. */
+export type ExportFormat = "csv" | "xlsx";
 
 interface RealCounts {
   count: number;
   rate: number | null;
   score: number | null;
+  average: number | null;
 }
 
 interface RealOverview {
@@ -68,6 +73,11 @@ function queryString(params: Record<string, string | number | undefined>) {
     search.set(key, String(value));
   }
   return search.toString();
+}
+
+/** Числовой идентификатор: нечисловые fallback-значения направления не отправляем. */
+function numericId(value: string) {
+  return /^\d+$/.test(value) ? value : "";
 }
 
 function countsMap(counts: Record<string, RealCounts>) {
@@ -119,6 +129,7 @@ export async function fetchOverview(
     partId: params.partId,
     routeId: params.routeId,
     stopId: params.stopId,
+    subrouteId: numericId(params.subrouteId),
   });
   const payload = (await get(
     `/analytics/overview?${search}`,
@@ -147,10 +158,72 @@ export async function fetchTrips(
     partId: params.partId,
     routeId: params.routeId,
     stopId: params.stopId,
+    subrouteId: numericId(params.subrouteId),
   });
   const payload = (await get(
     `/analytics/trips?${search}`,
     AbortSignal.timeout(12000),
   )) as RealTrips;
   return payload.trips;
+}
+
+/**
+ * Ссылка на выгрузку отчёта с текущими фильтрами панели.
+ *
+ * Адрес ведёт прямо на REST-эндпоинт: nginx отдаёт файл с заголовком
+ * `Content-Disposition`, поэтому браузер скачивает его без запроса через JS.
+ */
+export function exportHref(
+  format: ExportFormat,
+  params: AnalyticsQuery,
+): string {
+  const search = queryString({
+    month: params.month,
+    dayType: params.dayType,
+    partId: params.partId,
+    routeId: params.routeId,
+    stopId: params.stopId,
+    subrouteId: numericId(params.subrouteId),
+  });
+  return `/api/v1/analytics/export.${format}?${search}`;
+}
+
+/** Сверка одного живого прогноза с плановым временем. */
+export interface RealtimeItem {
+  stationId: number;
+  routeId: number;
+  routeNumber: string;
+  subrouteId: number;
+  deviceCode: string;
+  whereGo: string;
+  predictedAt: string;
+  arrivalInSec: number;
+  plan: number | null;
+  deviation: number | null;
+  status: string | null;
+  updatedAt: string;
+}
+
+/** Результат сверки живых прогнозов с расписанием. */
+export interface RealtimeResult {
+  source: string;
+  available: boolean;
+  generatedAt: string;
+  windowMinutes: number;
+  forecasts: number;
+  stale: number;
+  items: RealtimeItem[];
+}
+
+/** Загрузить сверку свежих прогнозов портала с расписанием. */
+export async function fetchRealtime(
+  routeId: string,
+  signal: AbortSignal,
+): Promise<RealtimeResult> {
+  const search = queryString({
+    routeId,
+    windowMinutes: 30,
+    limit: 10,
+  });
+  return (await get(`/analytics/realtime?${search}`, signal)) as RealtimeResult;
 }

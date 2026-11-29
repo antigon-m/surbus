@@ -44,6 +44,9 @@ export function useLeafletMap(directory: RefObject<HTMLElement | null>) {
     if (!host.current) return;
     const instance = L.map(host.current, {
       zoomControl: false,
+      // Контролы масштаба и attribution скрыты по требованию дизайна:
+      // на карте остаются только маршруты и остановки.
+      attributionControl: false,
       scrollWheelZoom: true,
       minZoom: 6,
       maxZoom: 16,
@@ -53,10 +56,7 @@ export function useLeafletMap(directory: RefObject<HTMLElement | null>) {
       // дешевле SVG при сотнях линий с тысячами точек.
       preferCanvas: true,
     });
-    instance.attributionControl.setPrefix(false);
     const tiles = L.tileLayer(tileUrl, {
-      attribution:
-        '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>',
       className: "city-basemap-layer",
       maxZoom: 16,
       maxNativeZoom: 16,
@@ -78,9 +78,6 @@ export function useLeafletMap(directory: RefObject<HTMLElement | null>) {
     tiles.on("load", () => setMissingBase(loadedTiles === 0));
     fallbackToOsm(tiles);
     tiles.addTo(instance);
-    L.control
-      .scale({ imperial: false, position: "bottomleft" })
-      .addTo(instance);
     map.current = instance;
     network.current = L.layerGroup().addTo(instance);
     fitMap(instance, cityBounds, directory.current);
