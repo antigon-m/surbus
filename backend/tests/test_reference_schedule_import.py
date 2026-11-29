@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.reference_schedule import ReferenceSchedule, ScheduleVariant, Season
-from app.db.models.route import Route
+from app.db.models.route import Route, RouteStation, RouteSubroute
 from app.db.models.station import Station
 from app.importers.reference_schedules.dto import service_minute
 from app.importers.reference_schedules.parser import parse_workbook
@@ -311,3 +311,119 @@ async def test_import_ignores_spaces_digits_and_punctuation_in_station_names(
         )
     )
     assert station_ids == [1, 2]
+
+
+async def test_import_uses_route_direction_for_duplicate_station_names(
+    session: AsyncSession,
+    tmp_path: Path,
+) -> None:
+    """Одинаковые названия в разных направлениях различаются по геометрии."""
+
+    session.add(_route())
+    session.add_all(
+        [
+            Station(id=1, name="Аэропорт", lat=61.0, lng=73.0),
+            Station(id=2, name="Университет", lat=61.1, lng=73.1),
+            Station(id=3, name="Университет", lat=61.2, lng=73.2),
+            Station(id=4, name="Речной порт", lat=61.3, lng=73.3),
+            Season(
+                name="Зима 2026/2027",
+                start_date=dt.date(2026, 9, 1),
+                end_date=dt.date(2027, 4, 30),
+            ),
+            RouteSubroute(id=1, route_id=201, name="Аэропорт — Речной порт"),
+            RouteSubroute(id=2, route_id=201, name="Речной порт — Аэропорт"),
+            RouteStation(
+                subroute_id=1,
+                name="Аэропорт",
+                description="",
+                lat=61.0,
+                lng=73.0,
+                direction=0,
+            ),
+            RouteStation(
+                subroute_id=1,
+                name="Университет",
+                description="",
+                lat=61.1,
+                lng=73.1,
+                direction=0,
+            ),
+            RouteStation(
+                subroute_id=1,
+                name="Речной порт",
+                description="",
+                lat=61.3,
+                lng=73.3,
+                direction=0,
+            ),
+            RouteStation(
+                subroute_id=2,
+                name="Речной порт",
+                description="",
+                lat=61.3,
+                lng=73.3,
+                direction=180,
+            ),
+            RouteStation(
+                subroute_id=2,
+                name="Университет",
+                description="",
+                lat=61.2,
+                lng=73.2,
+                direction=180,
+            ),
+            RouteStation(
+                subroute_id=2,
+                name="Аэропорт",
+                description="",
+                lat=61.0,
+                lng=73.0,
+                direction=180,
+            ),
+        ]
+    )
+    await session.commit()
+    service = ReferenceScheduleImportService(session)
+    options = ImportOptions(season_name="Зима 2026/2027")
+
+    forward = await service.import_workbook(
+        build_schedule_with_stops(
+            tmp_path / "forward.xlsx",
+            ["Аэропорт", "Университет", "Речной порт"],
+            start=dt.time(8, 0),
+        ),
+        options,
+    )
+    await session.commit()
+    reverse = await service.import_workbook(
+        build_schedule_with_stops(
+            tmp_path / "reverse.xlsx",
+            ["Речной порт", "Университет", "Аэропорт"],
+            start=dt.time(9, 0),
+        ),
+        options,
+    )
+    await session.commit()
+
+    assert forward.ok and reverse.ok
+    variants = list(
+        await session.scalars(select(ScheduleVariant).order_by(ScheduleVariant.start_time))
+    )
+    assert len(variants) == 2
+    forward_ids = list(
+        await session.scalars(
+            select(ReferenceSchedule.station_id)
+            .where(ReferenceSchedule.trip_id == variants[0].id)
+            .order_by(ReferenceSchedule.time)
+        )
+    )
+    reverse_ids = list(
+        await session.scalars(
+            select(ReferenceSchedule.station_id)
+            .where(ReferenceSchedule.trip_id == variants[1].id)
+            .order_by(ReferenceSchedule.time)
+        )
+    )
+    assert forward_ids == [1, 2, 4]
+    assert reverse_ids == [4, 3, 1]

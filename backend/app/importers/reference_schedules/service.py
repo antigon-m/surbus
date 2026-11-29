@@ -19,7 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.reference_schedule import ReferenceSchedule, ScheduleVariant, Season
-from app.db.models.route import Route
+from app.db.models.route import Route, RouteStation, RouteSubroute
 from app.db.models.station import Station
 from app.importers.reference_schedules.dto import (
     DayFlags,
@@ -91,6 +91,26 @@ class _PlannedTrip:
     trip: ParsedTrip
     flags: DayFlags
     stations: tuple[tuple[int, dt.time], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _RouteStation:
+    """Остановка подмаршрута из геометрии маршрута."""
+
+    name: str
+    key: str
+    lat: float
+    lng: float
+    direction: int
+
+
+@dataclass(frozen=True, slots=True)
+class _RouteDirection:
+    """Подмаршрут с упорядоченными остановками."""
+
+    id: int
+    name: str
+    stations: tuple[_RouteStation, ...]
 
 
 def normalize_station_name(value: str) -> str:
@@ -180,6 +200,15 @@ def _differences_label(distance: int) -> str:
     return "отличий"
 
 
+def _angle_distance(left: int | None, right: int) -> float:
+    """Угловое расстояние между азимутами направлений в градусах."""
+
+    if left is None:
+        return 360.0
+    difference = abs(left - right) % 360
+    return float(min(difference, 360 - difference))
+
+
 def _route_key(value: str) -> str:
     return value.strip().upper().replace("A", "А")
 
@@ -194,6 +223,9 @@ class ReferenceScheduleImportService:
         self._station_names: dict[str, str] = {}
         self._station_names_by_id: dict[int, str] = {}
         self._station_detail_keys: dict[int, str] = {}
+        self._station_coords: dict[int, tuple[float, float]] = {}
+        self._station_directions: dict[int, int | None] = {}
+        self._route_directions: dict[int, list[_RouteDirection]] = {}
         self._station_ids: set[int] = set()
         self._season_by_name: dict[str, Season] = {}
         self._station_aliases: dict[str, int] = {}
@@ -240,7 +272,7 @@ class ReferenceScheduleImportService:
                     "(задайте --days или шапку расписания)"
                 )
                 continue
-            stations = self._resolve_trip_stations(trip, report)
+            stations = self._resolve_trip_stations(route_id, trip, report)
             if stations is None:
                 continue
             planned.append(_PlannedTrip(trip, flags, stations))
@@ -272,20 +304,68 @@ class ReferenceScheduleImportService:
         station_names: dict[str, str] = {}
         station_names_by_id: dict[int, str] = {}
         station_detail_keys: dict[int, str] = {}
+        station_coords: dict[int, tuple[float, float]] = {}
+        station_directions: dict[int, int | None] = {}
         station_ids: set[int] = set()
-        for station_id, name in await self._session.execute(select(Station.id, Station.name)):
+        for station_id, name, lat, lng, direction in await self._session.execute(
+            select(Station.id, Station.name, Station.lat, Station.lng, Station.direction)
+        ):
             key = normalize_station_name(str(name))
             stations.setdefault(key, []).append(int(station_id))
             station_names.setdefault(key, str(name))
             station_names_by_id[int(station_id)] = str(name)
             station_detail_keys[int(station_id)] = _station_detail_key(str(name))
+            station_coords[int(station_id)] = (float(lat), float(lng))
+            station_directions[int(station_id)] = int(direction) if direction is not None else None
             station_ids.add(int(station_id))
+
+        route_directions: dict[int, list[_RouteDirection]] = {}
+        subroutes = {
+            int(subroute_id): (int(route_id), str(name))
+            for subroute_id, route_id, name in await self._session.execute(
+                select(RouteSubroute.id, RouteSubroute.route_id, RouteSubroute.name)
+            )
+        }
+        subroute_stations: dict[int, list[_RouteStation]] = {
+            subroute_id: [] for subroute_id in subroutes
+        }
+        for subroute_id, name, lat, lng, direction in await self._session.execute(
+            select(
+                RouteStation.subroute_id,
+                RouteStation.name,
+                RouteStation.lat,
+                RouteStation.lng,
+                RouteStation.direction,
+            ).order_by(RouteStation.subroute_id.asc(), RouteStation.id.asc())
+        ):
+            station_key = normalize_station_name(str(name))
+            subroute_stations.setdefault(int(subroute_id), []).append(
+                _RouteStation(
+                    name=str(name),
+                    key=station_key,
+                    lat=float(lat),
+                    lng=float(lng),
+                    direction=int(direction),
+                )
+            )
+        for subroute_id, (route_id, name) in subroutes.items():
+            route_directions.setdefault(route_id, []).append(
+                _RouteDirection(
+                    id=subroute_id,
+                    name=name,
+                    stations=tuple(subroute_stations.get(subroute_id, ())),
+                )
+            )
+
         seasons = list(await self._session.scalars(select(Season)))
         self._routes = routes
         self._stations = stations
         self._station_names = station_names
         self._station_names_by_id = station_names_by_id
         self._station_detail_keys = station_detail_keys
+        self._station_coords = station_coords
+        self._station_directions = station_directions
+        self._route_directions = route_directions
         self._station_ids = station_ids
         self._season_by_name = {_normalize_season_name(item.name): item for item in seasons}
         self._loaded = True
@@ -342,12 +422,19 @@ class ReferenceScheduleImportService:
 
     def _resolve_trip_stations(
         self,
+        route_id: int,
         trip: ParsedTrip,
         report: WorkbookReport,
     ) -> tuple[tuple[int, dt.time], ...] | None:
+        direction = self._detect_direction(route_id, trip)
         result: list[tuple[int, dt.time]] = []
         for stop in trip.stops:
-            station_id = self._resolve_station(stop.name, report, trip.location)
+            station_id = self._resolve_station(
+                stop.name,
+                report,
+                trip.location,
+                direction,
+            )
             if station_id is None:
                 return None
             result.append((station_id, stop.time))
@@ -359,11 +446,138 @@ class ReferenceScheduleImportService:
                 return None
         return tuple(result)
 
+    def _detect_direction(
+        self,
+        route_id: int,
+        trip: ParsedTrip,
+    ) -> _RouteDirection | None:
+        """Определить направление рейса по порядку его остановок.
+
+        Названия остановок в прямом и обратном направлении часто совпадают,
+        поэтому сравнивается не множество, а последовательность. Если лучший
+        подмаршрут не единственный или слишком короткий, направление не
+        считается определённым.
+        """
+
+        directions = self._route_directions.get(route_id, ())
+        if len(directions) == 0:
+            return None
+        parsed_names = [normalize_station_name(stop.name) for stop in trip.stops]
+        parsed_names = [name for name in parsed_names if name]
+        if len(parsed_names) < 2:
+            return None
+
+        scored: list[tuple[int, int, _RouteDirection]] = []
+        for direction in directions:
+            route_names = [station.key for station in direction.stations if station.key]
+            if len(route_names) < 2:
+                continue
+            common = self._sequence_length(parsed_names, route_names)
+            endpoints = int(parsed_names[0] == route_names[0]) + int(
+                parsed_names[-1] == route_names[-1]
+            )
+            scored.append((common, endpoints, direction))
+        if not scored or max(item[0] for item in scored) < 2:
+            scored = []
+            for direction in directions:
+                route_names = [station.key for station in direction.stations if station.key]
+                if len(route_names) < 2:
+                    continue
+                common = self._sequence_length(parsed_names, route_names, fuzzy=True)
+                endpoints = int(parsed_names[0] == route_names[0]) + int(
+                    parsed_names[-1] == route_names[-1]
+                )
+                scored.append((common, endpoints, direction))
+        if not scored:
+            return None
+        scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        best_common, best_endpoints, best = scored[0]
+        if best_common < 2:
+            return None
+        if len(scored) > 1:
+            second_common, second_endpoints, _ = scored[1]
+            if (best_common, best_endpoints) == (second_common, second_endpoints):
+                return None
+        return best
+
+    @staticmethod
+    def _sequence_length(
+        left: list[str],
+        right: list[str],
+        *,
+        fuzzy: bool = False,
+    ) -> int:
+        """Длина наибольшей общей подпоследовательности названий."""
+
+        previous = [0] * (len(right) + 1)
+        for left_item in left:
+            current = [0]
+            for index, right_item in enumerate(right, start=1):
+                matches = left_item == right_item
+                if not matches and fuzzy:
+                    matches = (
+                        station_name_distance(left_item, right_item) <= _FUZZY_STATION_DISTANCE
+                    )
+                if matches:
+                    current.append(previous[index - 1] + 1)
+                else:
+                    current.append(max(previous[index], current[-1]))
+            previous = current
+        return previous[-1]
+
+    def _station_by_direction(
+        self,
+        name: str,
+        direction: _RouteDirection | None,
+    ) -> int | None:
+        """Выбрать остановку из направления по названию и координатам."""
+
+        if direction is None:
+            return None
+        key = normalize_station_name(name)
+        route_stations = [station for station in direction.stations if station.key == key]
+        if not route_stations:
+            route_stations = [
+                station
+                for station in direction.stations
+                if station.key
+                and station_name_distance(key, station.key) <= _FUZZY_STATION_DISTANCE
+            ]
+        if not route_stations:
+            return None
+        candidate_ids: set[int] = set()
+        for route_station in route_stations:
+            candidate_ids.update(self._stations.get(route_station.key, ()))
+        if not candidate_ids:
+            candidate_ids.update(self._stations.get(key, ()))
+        ranked: list[tuple[float, float, int]] = []
+        for station_id in candidate_ids:
+            coords = self._station_coords.get(station_id)
+            if coords is None:
+                continue
+            distance = min(
+                (coords[0] - route_station.lat) ** 2 + (coords[1] - route_station.lng) ** 2
+                for route_station in route_stations
+            )
+            station_direction = self._station_directions.get(station_id)
+            direction_distance = min(
+                _angle_distance(station_direction, route_station.direction)
+                for route_station in route_stations
+            )
+            ranked.append((distance, direction_distance, station_id))
+        if not ranked:
+            return None
+        ranked.sort()
+        if len(ranked) > 1 and ranked[0][:2] == ranked[1][:2]:
+            return None
+        return ranked[0][2]
+
     def _resolve_station(
         self,
         name: str,
         report: WorkbookReport,
         location: str | None,
+        direction: _RouteDirection | None = None,
     ) -> int | None:
         key = normalize_station_name(name)
         mapped = self._station_aliases.get(key)
@@ -376,6 +590,9 @@ class ReferenceScheduleImportService:
         candidates = self._stations.get(key, [])
         if len(candidates) == 1:
             return candidates[0]
+        directed = self._station_by_direction(name, direction)
+        if directed is not None:
+            return directed
         detail_key = _station_detail_key(name)
         detail_candidates = [
             station_id

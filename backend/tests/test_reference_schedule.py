@@ -14,6 +14,7 @@ from sqlalchemy.orm import selectinload
 
 from app.db.models.reference_schedule import (
     ReferenceSchedule,
+    ReferenceTime,
     ScheduleVariant,
     Season,
 )
@@ -117,3 +118,13 @@ async def test_deleting_schedule_variant_removes_reference_schedule(
 
     count = await session.scalar(select(func.count()).select_from(ReferenceSchedule))
     assert count == 0
+
+
+def test_reference_schedule_time_binds_as_timestamp() -> None:
+    """Время привязывается к legacy timestamp-колонке как datetime."""
+
+    column_type = ReferenceSchedule.__table__.c.time.type
+    assert isinstance(column_type, ReferenceTime)
+    bound = column_type.process_bind_param(dt.time(5, 50), None)
+    assert bound == dt.datetime(2000, 1, 1, 5, 50)
+    assert column_type.process_result_value(bound, None) == dt.time(5, 50)

@@ -137,13 +137,18 @@ class ReferenceScheduleRepository:
     ) -> ReferenceSchedule | None:
         """Вернуть одну запись расписания."""
 
-        return await self._session.scalar(
+        # В legacy-БД время хранится как timestamp, поэтому сравниваем
+        # time-of-day в Python, а не полагаемся на равенство дат.
+        result = await self._session.scalars(
             select(ReferenceSchedule).where(
                 ReferenceSchedule.trip_id == variant_id,
                 ReferenceSchedule.station_id == station_id,
-                ReferenceSchedule.time == time,
             )
         )
+        for entry in result:
+            if entry.time == time:
+                return entry
+        return None
 
     async def fetch_station_ids(self, station_ids: set[int]) -> set[int]:
         """Вернуть существующие идентификаторы остановок."""
