@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from itertools import batched
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, or_, select, true
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -545,6 +545,18 @@ async def sync_news(session: AsyncSession, client: PortalClient) -> int:
     return processed
 
 
+def _animation_insert(session: AsyncSession) -> Any:
+    """Выбрать ``INSERT ... ON CONFLICT`` для текущего диалекта.
+
+    Как и для истории GPS, проект работает на SQLite (тесты, локальная
+    разработка) и PostgreSQL; оба поддерживают upsert по указанным колонкам.
+    """
+
+    if session.get_bind().dialect.name == "postgresql":
+        return postgresql_insert(VehicleAnimation)
+    return sqlite_insert(VehicleAnimation)
+
+
 def _animation_values(item: dict[str, Any]) -> dict[str, Any]:
     return {
         "big_jump": _as_bool(item.get("bigJump")),
@@ -566,6 +578,86 @@ def _animation_values(item: dict[str, Any]) -> dict[str, Any]:
         "flags": _as_int(item.get("flags")),
         "device_code": _as_optional_str(item.get("deviceCode")),
     }
+
+
+def _absent_animation_clause(
+    devices: set[str],
+    orphan_keys: set[int],
+) -> Any:
+    """Условие отбора анимаций, которых нет в свежей выдаче портала.
+
+    Идентичность борта — ``device_code``: портал выдаёт новый ``key`` даже при
+    неизменном ``navTime``, поэтому ``key`` не является идентичностью. Строки
+    без кода устройства (``NULL``) сопоставляются только по ``key``: значение
+    ``NULL`` не попадает в ``IN``, и такие записи иначе никогда бы не удалялись.
+    """
+
+    present: list[Any] = []
+    if orphan_keys:
+        present.append(VehicleAnimation.key.in_(orphan_keys))
+    if devices:
+        present.append(
+            and_(
+                VehicleAnimation.device_code.is_not(None),
+                VehicleAnimation.device_code.in_(devices),
+            )
+        )
+    if not present:
+        return true()
+    return ~or_(*present)
+
+
+async def _replace_animations(
+    session: AsyncSession,
+    animations: dict[str, tuple[int, dict[str, Any]]],
+    orphans: dict[int, dict[str, Any]],
+    *,
+    prune_absent: bool = False,
+) -> int:
+    """Свести таблицу текущих анимаций к последней выдаче портала.
+
+    Таблица хранит **одну** строку на борт. Поскольку ``key`` меняется на
+    каждом опросе, строки присутствующих устройств удаляются и вставляются
+    заново под новым ключом; это и есть дедупликация.
+
+    :param animations: строки с кодом устройства: ``device_code`` → (key, поля).
+    :param orphans: строки без кода устройства: ``key`` → поля.
+    :param prune_absent: удалить борта, которых больше нет в выдаче портала.
+    :return: число удалённых «отсутствующих» строк (без учёта замен устройств).
+    """
+
+    devices = set(animations)
+    orphan_keys = set(orphans)
+    rows = [{"key": key, **values} for key, values in animations.values()]
+    rows.extend({"key": key, **values} for key, values in orphans.items())
+
+    if devices:
+        await session.execute(
+            delete(VehicleAnimation)
+            .where(VehicleAnimation.device_code.in_(devices))
+            .execution_options(synchronize_session=False)
+        )
+
+    removed = 0
+    if prune_absent:
+        result = await session.execute(
+            delete(VehicleAnimation)
+            .where(_absent_animation_clause(devices, orphan_keys))
+            .execution_options(synchronize_session=False)
+        )
+        removed = _rowcount(result)
+
+    if rows:
+        statement = _animation_insert(session).values(rows)
+        update_columns = {
+            column: getattr(statement.excluded, column) for column in rows[0] if column != "key"
+        }
+        await session.execute(
+            statement.on_conflict_do_update(index_elements=["key"], set_=update_columns)
+        )
+
+    await session.commit()
+    return removed
 
 
 async def sync_animation(
@@ -593,7 +685,8 @@ async def sync_animation(
     if not ids:
         return stats
 
-    seen: set[int] = set()
+    animations: dict[str, tuple[int, dict[str, Any]]] = {}
+    orphans: dict[int, dict[str, Any]] = {}
     for chunk in batched(ids, batch_size):
         payload = _mapping(
             await client.call(
@@ -605,24 +698,21 @@ async def sync_animation(
             key = _as_int(item.get("key"))
             if not key:
                 continue
-            seen.add(key)
             values = _animation_values(item)
-            record = await session.get(VehicleAnimation, key)
-            if record is None:
-                session.add(VehicleAnimation(key=key, **values))
+            device_code = values["device_code"]
+            if device_code is None:
+                orphans[key] = values
             else:
-                for field, value in values.items():
-                    setattr(record, field, value)
+                animations[device_code] = (key, values)
             stats.animations += 1
-        await session.commit()
 
-    if prune and seen:
-        existing = set(await session.scalars(select(VehicleAnimation.key)))
-        stale = sorted(existing - seen)
-        for chunk in batched(stale, 500):
-            await session.execute(delete(VehicleAnimation).where(VehicleAnimation.key.in_(chunk)))
-        stats.animations_removed = len(stale)
-        await session.commit()
+    if animations or orphans:
+        stats.animations_removed = await _replace_animations(
+            session,
+            animations,
+            orphans,
+            prune_absent=prune,
+        )
 
     return stats
 
@@ -816,6 +906,8 @@ async def collect_vehicle_positions(
         return stats
     stats.routes = len(ids)
 
+    animations: dict[str, tuple[int, dict[str, Any]]] = {}
+    orphans: dict[int, dict[str, Any]] = {}
     rows: list[dict[str, Any]] = []
     for chunk in batched(ids, batch_size):
         payload = _mapping(
@@ -829,19 +921,21 @@ async def collect_vehicle_positions(
             if not key:
                 continue
             values = _animation_values(item)
-            record = await session.get(VehicleAnimation, key)
-            if record is None:
-                session.add(VehicleAnimation(key=key, **values))
+            device_code = values["device_code"]
+            if device_code is None:
+                orphans[key] = values
             else:
-                for field, value in values.items():
-                    setattr(record, field, value)
+                animations[device_code] = (key, values)
             stats.animations += 1
             if store_history:
                 position = _position_values(key, item)
                 if position is not None:
                     rows.append(position)
-        await session.commit()
 
+    if animations or orphans:
+        # Устаревшие борта дочищает _prune_animations по сроку хранения:
+        # отсутствие маршрута в одном батче не должно сразу скрывать транспорт.
+        await _replace_animations(session, animations, orphans)
     if store_history:
         stats.positions = await _store_positions(session, rows)
     if animation_retention_minutes > 0:

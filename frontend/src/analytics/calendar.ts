@@ -32,3 +32,38 @@ export function clock(minutes: number) {
   const hours = String(Math.floor(minutes / 60)).padStart(2, "0");
   return `${hours}:${String(minutes % 60).padStart(2, "0")}`;
 }
+
+export interface MonthOption {
+  id: string;
+  label: string;
+}
+
+/** Идентификатор текущего месяца в формате `YYYY-MM`. */
+export function currentMonthId(now = new Date()) {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+}
+
+/** Название месяца по идентификатору `YYYY-MM` с заглавной буквы. */
+export function monthName(month: string) {
+  const label = dateLabel(month, 1, { month: "long" });
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+/**
+ * Варианты выбора периода в обычном режиме: последние месяцы, включая текущий.
+ *
+ * Окно совпадает с `lookback` расчёта статистики на бэкенде, поэтому в
+ * списке только те месяцы, за которые сервис готов отдать отчёт.
+ */
+export function recentMonths(
+  count: number,
+  now = new Date(),
+): MonthOption[] {
+  const options: MonthOption[] = [];
+  for (let offset = count - 1; offset >= 0; offset -= 1) {
+    const date = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+    const id = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+    options.push({ id, label: monthName(id) });
+  }
+  return options;
+}

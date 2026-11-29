@@ -15,7 +15,7 @@ from openpyxl import load_workbook
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.reference_schedule import ReferenceSchedule, ScheduleVariant, Season
-from app.db.models.route import Route, RouteStation, RouteSubroute
+from app.db.models.route import Route, RoutePoint, RouteStation, RouteSubroute
 from app.db.models.station import Station
 from app.db.models.station_forecast import StationForecast
 from app.db.models.vehicle_position import VehiclePosition
@@ -482,6 +482,34 @@ async def test_overview_reports_gps_defects(
     assert defects["gpsLoss"] == 1
 
 
+async def test_overview_off_route_uses_route_polyline(
+    client: AsyncClient,
+    session: AsyncSession,
+    reference: None,
+) -> None:
+    """Движение вдоль полилинии не считается «вне линии» даже вдали от остановок."""
+
+    base = dt.datetime(2026, 11, 2, 3, 0)
+    # Полилиния идёт вдоль lng=73.5, а остановки подмаршрута — в другом районе.
+    session.add_all(
+        RoutePoint(subroute_id=100, lat=61.5 + index * 0.002, lng=73.5) for index in range(11)
+    )
+    session.add_all(
+        [
+            _far_position(1, base, lat=61.5, lng=73.5, speed=30),
+            _far_position(2, base + dt.timedelta(minutes=1), lat=61.502, lng=73.5, speed=30),
+            # Ушёл за конец линии — эта метка действительно вне коридора.
+            _far_position(3, base + dt.timedelta(minutes=2), lat=61.6, lng=73.5, speed=30),
+        ]
+    )
+    await session.commit()
+
+    response = await client.get(OVERVIEW_ENDPOINT, params={"month": "2026-11"})
+
+    assert response.status_code == 200
+    assert response.json()["meta"]["defects"]["offRoute"] == 1
+
+
 async def test_overview_uses_reference_schedule(
     client: AsyncClient,
     session: AsyncSession,
@@ -548,6 +576,69 @@ async def test_overview_uses_reference_schedule(
     assert trip["plan"] == 615
     assert trip["deviation"] == -5
     assert trip["status"] == "early"
+
+
+async def test_overview_counts_missed_run_once_across_stations(
+    client: AsyncClient,
+    session: AsyncSession,
+    reference: None,
+) -> None:
+    """Пропуск рейса на нескольких остановках — один выпавший рейс.
+
+    Без дедупликации отсутствие прибытия на каждой остановке считалось бы
+    отдельным выпавшим рейсом и завышало показатель в число раз, равное
+    количеству остановок маршрута.
+    """
+
+    season = Season(
+        name="Портал",
+        start_date=dt.date(2000, 1, 1),
+        end_date=dt.date(2100, 12, 31),
+    )
+    session.add(season)
+    await session.flush()
+
+    weekday_variant = ScheduleVariant(
+        route_id=1,
+        start_time=_plan(10, 15),
+        season_id=season.id,
+        is_for_labor_days=True,
+    )
+    weekend_variant = ScheduleVariant(
+        route_id=1,
+        start_time=_plan(11, 0),
+        season_id=season.id,
+        is_for_saturdays=True,
+        is_for_sundays_holydays=True,
+    )
+    session.add_all([weekday_variant, weekend_variant])
+    await session.flush()
+
+    session.add_all(
+        [
+            ReferenceSchedule(trip_id=weekday_variant.id, station_id=1, time=_plan(10, 15)),
+            ReferenceSchedule(trip_id=weekday_variant.id, station_id=2, time=_plan(10, 25)),
+            ReferenceSchedule(trip_id=weekend_variant.id, station_id=1, time=_plan(11, 0)),
+            ReferenceSchedule(trip_id=weekend_variant.id, station_id=2, time=_plan(11, 10)),
+            # Метка вне остановок загружает расписание маршрута, но не даёт прибытий.
+            _far_position(1, dt.datetime(2026, 11, 2, 3, 0)),
+        ]
+    )
+    await session.commit()
+
+    response = await client.get(
+        OVERVIEW_ENDPOINT,
+        params={"month": "2026-11", "dayType": "weekdays"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["meta"]["samples"] == 0
+    summary = body["summary"]
+    # В ноябре 21 будний день и один будничный вариант: 21 рейс, а не 42.
+    assert summary["missed"] == 21
+    assert summary["missing"] == 21
+    assert summary["cancelled"] == 0
 
 
 async def test_carriers_ranked_by_late_share(
@@ -830,18 +921,24 @@ async def test_realtime_matches_forecast_with_schedule(
     now = dt.datetime.now(dt.UTC).replace(second=0, microsecond=0)
     updated = now - dt.timedelta(minutes=10)
     predicted = (updated + dt.timedelta(hours=5)).replace(tzinfo=None) + dt.timedelta(minutes=10)
-    day_type_name = "weekends" if predicted.weekday() >= 5 else "weekdays"
     plan_time = _plan(predicted.hour, predicted.minute)
 
-    day_type = DayType(name=day_type_name)
-    trip = Trip()
-    session.add_all([day_type, trip])
+    season = Season(
+        name="Портал",
+        start_date=dt.date(2000, 1, 1),
+        end_date=dt.date(2100, 12, 31),
+    )
+    session.add(season)
     await session.flush()
-    variant = TripVariant(
+
+    # Вариант действует во все типы дней: тест не зависит от дня недели запуска.
+    variant = ScheduleVariant(
         route_id=1,
-        trip_id=trip.id,
-        day_type_id=day_type.id,
         start_time=plan_time,
+        season_id=season.id,
+        is_for_labor_days=True,
+        is_for_saturdays=True,
+        is_for_sundays_holydays=True,
     )
     session.add(variant)
     await session.flush()

@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models.reference_schedule import ReferenceSchedule, ScheduleVariant
-from app.db.models.route import Route, RouteStation
+from app.db.models.route import Route, RoutePoint, RouteStation
 from app.db.models.station import Station
 from app.db.models.vehicle_position import VehiclePosition
 
@@ -52,6 +52,14 @@ class RouteStationRow(NamedTuple):
     lng: float
 
 
+class RoutePointRow(NamedTuple):
+    """Точка полилинии подмаршрута в порядке следования."""
+
+    subroute_id: int
+    lat: float
+    lng: float
+
+
 class RouteRow(NamedTuple):
     """Сведения о маршруте для группировки и подписей выгрузки."""
 
@@ -66,6 +74,7 @@ class ScheduleRow(NamedTuple):
 
     route_id: int
     station_id: int
+    trip_id: int
     day_type: str
     minutes: int
 
@@ -161,6 +170,26 @@ class AnalyticsRepository:
         )
         return [RouteStationRow(*row) for row in await self._session.execute(statement)]
 
+    async def fetch_route_points(
+        self,
+        subroute_ids: Sequence[int],
+    ) -> list[RoutePointRow]:
+        """Вернуть точки полилиний подмаршрутов в порядке следования.
+
+        Порядок задаётся первичным ключом ``route_points.id``: синхронизация
+        вставляет точки в том же порядке, в котором их отдаёт портал, поэтому
+        соседние строки образуют сегменты линии маршрута.
+        """
+
+        if not subroute_ids:
+            return []
+        statement = (
+            select(RoutePoint.subroute_id, RoutePoint.lat, RoutePoint.lng)
+            .where(RoutePoint.subroute_id.in_(subroute_ids))
+            .order_by(RoutePoint.subroute_id.asc(), RoutePoint.id.asc())
+        )
+        return [RoutePointRow(*row) for row in await self._session.execute(statement)]
+
     async def fetch_routes(self) -> list[RouteRow]:
         """Вернуть маршруты с перевозчиком для рейтинга перевозчиков."""
 
@@ -185,6 +214,7 @@ class AnalyticsRepository:
             select(
                 ScheduleVariant.route_id,
                 ReferenceSchedule.station_id,
+                ReferenceSchedule.trip_id,
                 ScheduleVariant.is_for_labor_days,
                 ScheduleVariant.is_for_saturdays,
                 ScheduleVariant.is_for_sundays_holydays,
@@ -196,13 +226,14 @@ class AnalyticsRepository:
         )
         rows = await self._session.execute(statement)
         result: list[ScheduleRow] = []
-        for route_id, station_id, labor, saturday, sunday, time in rows:
+        for route_id, station_id, trip_id, labor, saturday, sunday, time in rows:
             minutes = time.hour * 60 + time.minute
             if labor:
                 result.append(
                     ScheduleRow(
                         route_id=int(route_id),
                         station_id=int(station_id),
+                        trip_id=int(trip_id),
                         day_type="weekdays",
                         minutes=minutes,
                     )
@@ -212,6 +243,7 @@ class AnalyticsRepository:
                     ScheduleRow(
                         route_id=int(route_id),
                         station_id=int(station_id),
+                        trip_id=int(trip_id),
                         day_type="weekends",
                         minutes=minutes,
                     )

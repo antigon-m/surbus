@@ -145,6 +145,29 @@ async def test_collect_adds_new_observation_for_new_key(session: AsyncSession) -
     assert await session.scalar(select(func.count()).select_from(VehiclePosition)) == 2
 
 
+async def test_collect_replaces_animation_when_key_changes(
+    session: AsyncSession,
+) -> None:
+    """Портал выдаёт новый ``key`` при том же ``navTime`` — строка остаётся одна."""
+
+    async with _client(_animation_handler(_animation(10))) as client:
+        first = await collect_vehicle_positions(session, client, route_ids=[1])
+
+    assert first.animations == 1
+    assert first.positions == 1
+
+    async with _client(_animation_handler(_animation(11))) as client:
+        second = await collect_vehicle_positions(session, client, route_ids=[1])
+
+    assert second.animations == 1
+    # Время GPS не изменилось — новой метки истории нет.
+    assert second.positions == 0
+
+    keys = sorted(await session.scalars(select(VehicleAnimation.key)))
+    assert keys == [11]
+    assert await session.scalar(select(func.count()).select_from(VehiclePosition)) == 1
+
+
 async def test_collect_skips_history_without_device_or_time(session: AsyncSession) -> None:
     without_time = _animation(2, nav_time=None)
     without_device = _animation(3, device_code="")

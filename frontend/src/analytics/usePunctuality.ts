@@ -33,17 +33,19 @@ export function usePunctuality({
   enabled: boolean;
 }) {
   const days = useMemo(() => periodDays(monthId, dayType), [monthId, dayType]);
-  const monthLabel = dateLabel(monthId, 1, {
-    month: "long",
-    year: "numeric",
-  }).replace(/\sг\.$/, "");
+  const monthLabel = capitalize(
+    dateLabel(monthId, 1, {
+      month: "long",
+      year: "numeric",
+    }).replace(/\sг\.$/, ""),
+  );
   const part = dayParts.find(({ id }) => id === partId);
   const hourRange = part ?? { start: 6, end: 24 };
   const dataReady = enabled && !statsLoading;
 
   const realQuery = useMemo(
     () =>
-      dataReady && source !== "demo"
+      dataReady && source === "real"
         ? {
             month: monthId,
             dayType,
@@ -59,10 +61,10 @@ export function usePunctuality({
   const realResult = real.status === "ready" ? real.result : undefined;
   const realHasData = (realResult?.samples ?? 0) > 0;
   const realReport = realHasData ? realResult?.report : undefined;
-  const fallback =
-    source === "auto" &&
-    (real.status === "error" || (real.status === "ready" && !realHasData));
-  const demoEnabled = source === "demo" || fallback;
+  // Демо-данные включаются только явным переключателем режима. В обычной
+  // работе никакого автоматического подмешивания демо нет: если наблюдений
+  // ещё не накоплено, панель честно сообщает об этом.
+  const demoEnabled = source === "demo";
 
   const demoRates = useMemo(() => {
     if (!demoEnabled || !dataReady) return noMapRates;
@@ -124,12 +126,23 @@ export function usePunctuality({
     stopRates,
     realReport,
     demoEnabled,
-    fallback,
     realLoading: real.status === "loading",
     realError: real.status === "error",
+    // Накопленные объёмы нужны интерфейсу, чтобы объяснить, почему
+    // реального отчёта ещё нет (мало GPS-меток или мало прибытий).
+    realSamples: realResult?.samples ?? 0,
+    realPositions: realResult?.positions ?? 0,
+    realVisits: realResult?.visits ?? 0,
     truncated: realResult?.truncated ?? false,
-    weatherAvailable: !realReport,
+    // Погода есть только в демо-данных, поэтому график температуры
+    // показывается исключительно в демо-режиме.
+    weatherAvailable: demoEnabled,
   };
 }
 
 export type PunctualityData = ReturnType<typeof usePunctuality>;
+
+/** Сделать первую букву подписи заглавной. */
+function capitalize(value: string) {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}

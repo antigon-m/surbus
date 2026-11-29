@@ -157,11 +157,15 @@ export function AnalyticsPanel({
             ? "Загружаем маршруты и остановки для расчёта статистики…"
             : analytics.realLoading
               ? "Загружаем статистику портала…"
-              : !demoEnabled
-                ? "За период нет накопленных GPS-наблюдений."
-                : result?.error
-                  ? "Не удалось рассчитать статистику."
-                  : "Рассчитываем статистику…"}
+              : analytics.realError
+                ? "Не удалось получить статистику с сервера. Проверьте соединение и повторите попытку."
+                : demoEnabled
+                  ? result?.error
+                    ? "Не удалось рассчитать демо-статистику."
+                    : "Рассчитываем демо-статистику…"
+                  : analytics.realPositions > 0
+                    ? `Накоплено GPS-меток: ${analytics.realPositions}, прибытий: ${analytics.realVisits}. Для расчёта интервалов нужно минимум два прибытия на пару «маршрут — остановка» — история ещё копится.`
+                    : "За период нет накопленных GPS-наблюдений."}
         </p>
       ) : (
         <div className="analytics-content">
@@ -232,9 +236,6 @@ export function AnalyticsPanel({
                     : "План = медиана фактических интервалов"}
                 </span>
               </div>
-              {analytics.fallback && (
-                <p>Реальных наблюдений пока нет — показана демо-статистика.</p>
-              )}
               {analytics.truncated && (
                 <p>Расчёт ограничен лимитом наблюдений; данные неполные.</p>
               )}
@@ -250,9 +251,7 @@ export function AnalyticsPanel({
             </div>
           </div>
           <SummaryCards metrics={report.summary} />
-          {(realReport || analytics.fallback) && (
-            <Realtime routeId={routeId} network={network} />
-          )}
+          {realReport && <Realtime routeId={routeId} network={network} />}
           <div className="analysis-grid">
             <Trend
               points={report.points}

@@ -2,14 +2,25 @@ import { get } from "../transport/http";
 import type { Trip } from "./model";
 import type { AnalyticsReport } from "./report";
 
-/** Источник статистики: авто с демо-фолбэком, только реальные данные или демо. */
-export type AnalyticsSource = "auto" | "real" | "demo";
+/**
+ * Источник статистики.
+ *
+ * `real` — накопленные GPS-наблюдения портала (обычный режим работы),
+ * `demo` — демонстрационные данные, которые включаются только явным
+ * переключателем режима или `VITE_ANALYTICS_SOURCE=demo`.
+ */
+export type AnalyticsSource = "real" | "demo";
 
 const preference = import.meta.env.VITE_ANALYTICS_SOURCE;
 
-/** Выбор источника из переменной окружения. По умолчанию — `auto`. */
+/**
+ * Выбор источника из переменной окружения.
+ *
+ * Демо включается строго значением `demo`; любое другое значение (включая
+ * устаревшее `auto`) означает обычный режим с реальными данными.
+ */
 export const analyticsSourcePreference: AnalyticsSource =
-  preference === "demo" || preference === "real" ? preference : "auto";
+  preference === "demo" ? "demo" : "real";
 
 export interface AnalyticsQuery {
   month: string;

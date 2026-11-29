@@ -1,8 +1,9 @@
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import type { Group, TripSelection } from "../analytics/model";
+import { currentMonthId, recentMonths } from "../analytics/calendar";
 import { analyticsSourcePreference } from "../analytics/real";
 import { usePunctuality } from "../analytics/usePunctuality";
-import { defaultMonthId } from "../demo/months";
+import { defaultMonthId, months } from "../demo/months";
 import { useDemoNetwork } from "../demo/useDemoNetwork";
 import { createDemoFleet } from "../demo/vehicleSimulation";
 import { CityMap } from "../map/CityMap";
@@ -44,7 +45,16 @@ function TransportMap({
   demo: boolean;
   onToggleSource: () => void;
 }) {
-  const [monthId, setMonth] = useState(defaultMonthId);
+  const [monthId, setMonth] = useState(() =>
+    demo ? defaultMonthId : currentMonthId(),
+  );
+  const monthOptions = useMemo(
+    () =>
+      demo
+        ? months.map(({ id, label }) => ({ id, label }))
+        : recentMonths(6),
+    [demo],
+  );
   const [dayType, setDayType] = useState("");
   const [routeId, setRoute] = useState("");
   const [directionId, setDirection] = useState("");
@@ -216,7 +226,7 @@ function TransportMap({
   }
 
   function reset() {
-    setMonth(defaultMonthId);
+    setMonth(demo ? defaultMonthId : currentMonthId());
     setDayType("");
     setRoute("");
     setDirection("");
@@ -285,6 +295,7 @@ function TransportMap({
       {panel === "settings" && (
         <MapFilters
           monthId={monthId}
+          monthOptions={monthOptions}
           dayType={dayType}
           partId={partId}
           routeId={routeId}

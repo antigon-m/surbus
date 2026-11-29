@@ -35,6 +35,7 @@ from app.core.config import AnalyticsSettings
 from app.repositories.analytics import (
     AnalyticsRepository,
     PositionRow,
+    RoutePointRow,
     RouteRow,
     RouteStationRow,
     ScheduleRow,
@@ -118,6 +119,33 @@ class _StopRing:
 
 
 @dataclass(slots=True)
+class _Segment:
+    """Сегмент полилинии подмаршрута."""
+
+    lat1: float
+    lng1: float
+    lat2: float
+    lng2: float
+    min_lat: float
+    max_lat: float
+
+
+@dataclass(slots=True)
+class _RouteLine:
+    """Сегменты полилинии подмаршрута для проверки меток «вне линии».
+
+    Сегменты отсортированы по минимальной широте: ``bisect`` по ``min_lats``
+    ограничивает перебор кандидатов, не просматривая всю геометрию маршрута.
+    ``max_span`` — наибольшая широтная протяжённость сегмента: она расширяет
+    окно поиска достаточно, чтобы не пропустить длинный сегмент.
+    """
+
+    min_lats: list[float]
+    max_span: float
+    segments: list[_Segment]
+
+
+@dataclass(slots=True)
 class _Visit:
     """Зафиксированное прибытие транспорта на остановку."""
 
@@ -139,6 +167,7 @@ class _Expectation:
     weekday: int
     hour: int
     gps_lost: bool
+    trip_id: int
 
 
 @dataclass(slots=True)
@@ -157,6 +186,8 @@ class _Sample:
     interval_s: int
     status: AnalyticsStatus
     source: str
+    expected_interval_s: int | None = None
+    trip_id: int | None = None
 
 
 @dataclass(slots=True)
@@ -202,7 +233,7 @@ class _CarrierAccumulator:
     samples: list[_Sample] = field(default_factory=list)
 
 
-_Schedules = dict[tuple[int, int], dict[str, list[int]]]
+_Schedules = dict[tuple[int, int], dict[str, list[tuple[int, int]]]]
 _StationsBySubroute = dict[int, frozenset[int]]
 _VisitsKey = tuple[str, str, int | None]
 _VisitsValue = tuple[
@@ -530,7 +561,8 @@ class AnalyticsService:
             limit=self._settings.max_positions,
         )
         stops = await self._stop_index({row.srid for row in rows})
-        visits, defects = self._detect_visits(rows, stops)
+        lines = await self._route_lines({row.srid for row in rows})
+        visits, defects = self._detect_visits(rows, stops, lines)
         schedules = await self._schedule_index({row.rid for row in rows})
         stations_by_subroute = {
             srid: frozenset(stop.station_id for stop in ring.stops) for srid, ring in stops.items()
@@ -555,11 +587,11 @@ class AnalyticsService:
         """
 
         rows: list[ScheduleRow] = await self._repository.fetch_schedules(sorted(route_ids))
-        index: dict[tuple[int, int], dict[str, set[int]]] = {}
+        index: dict[tuple[int, int], dict[str, set[tuple[int, int]]]] = {}
         for row in rows:
             index.setdefault((row.route_id, row.station_id), {}).setdefault(
                 row.day_type, set()
-            ).add(row.minutes)
+            ).add((row.minutes, row.trip_id))
 
         schedules: _Schedules = {}
         for pair, day_sets in index.items():
@@ -601,10 +633,49 @@ class AnalyticsService:
             rings[srid] = _StopRing(lats=[stop.lat for stop in ordered], stops=ordered)
         return rings
 
+    async def _route_lines(
+        self,
+        subroute_ids: set[int],
+    ) -> dict[int, _RouteLine]:
+        """Собрать полилинии подмаршрутов для проверки «вне линии».
+
+        Порядок точек берётся из ``route_points.id`` и соответствует порядку
+        следования, поэтому соседние точки образуют сегменты маршрута.
+        """
+
+        points = await self._repository.fetch_route_points(sorted(subroute_ids))
+        grouped: dict[int, list[RoutePointRow]] = {}
+        for point in points:
+            grouped.setdefault(point.subroute_id, []).append(point)
+
+        lines: dict[int, _RouteLine] = {}
+        for srid, vertices in grouped.items():
+            if len(vertices) < 2:
+                continue
+            segments = [
+                _Segment(
+                    lat1=first.lat,
+                    lng1=first.lng,
+                    lat2=second.lat,
+                    lng2=second.lng,
+                    min_lat=min(first.lat, second.lat),
+                    max_lat=max(first.lat, second.lat),
+                )
+                for first, second in itertools.pairwise(vertices)
+            ]
+            segments.sort(key=lambda segment: segment.min_lat)
+            lines[srid] = _RouteLine(
+                min_lats=[segment.min_lat for segment in segments],
+                max_span=max(segment.max_lat - segment.min_lat for segment in segments),
+                segments=segments,
+            )
+        return lines
+
     def _detect_visits(
         self,
         rows: list[PositionRow],
         stops: dict[int, _StopRing],
+        lines: dict[int, _RouteLine],
     ) -> tuple[list[_Visit], _Defects]:
         """Найти прибытия транспорта на остановки и дефекты наблюдений."""
 
@@ -633,9 +704,11 @@ class AnalyticsService:
             defects.gps_loss += self._count_gps_loss(usable)
 
             route_stops = stops.get(srid)
+            line = lines.get(srid)
+            if route_stops is not None or line is not None:
+                defects.off_route += self._count_off_route(usable, line, route_stops)
             if route_stops is None:
                 continue
-            defects.off_route += self._count_off_route(usable, route_stops)
 
             previous: PositionRow | None = None
             for current in usable:
@@ -690,17 +763,79 @@ class AnalyticsService:
             if (current.nav_time - previous.nav_time).total_seconds() > gap
         )
 
-    def _count_off_route(self, rows: list[PositionRow], ring: _StopRing) -> int:
-        """Посчитать движущиеся метки дальше коридора от остановок."""
+    def _count_off_route(
+        self,
+        rows: list[PositionRow],
+        line: _RouteLine | None,
+        ring: _StopRing | None,
+    ) -> int:
+        """Посчитать движущиеся метки дальше коридора от линии подмаршрута.
+
+        Основной критерий — расстояние до полилинии подмаршрута. Если
+        полилиния не импортирована, используется приближение по ближайшей
+        остановке: на участках с редкими остановками оно завышает показатель,
+        поэтому служит только резервным вариантом.
+        """
 
         tolerance = self._settings.off_route_tolerance_m
+        if line is None and ring is None:
+            return 0
+        margin = tolerance / _METERS_PER_DEGREE_LAT
         total = 0
         for row in rows:
             if row.speed <= 0:
                 continue
-            if self._nearest_stop_distance(row, ring, tolerance) > tolerance:
+            if line is not None:
+                distance = self._line_distance(row, line, tolerance, margin)
+            elif ring is not None:
+                distance = self._nearest_stop_distance(row, ring, tolerance)
+            else:
+                continue
+            if distance > tolerance:
                 total += 1
         return total
+
+    def _line_distance(
+        self,
+        row: PositionRow,
+        line: _RouteLine,
+        tolerance: float,
+        margin: float,
+    ) -> float:
+        """Расстояние от метки до ближайшего сегмента полилинии, метры."""
+
+        # Сегменты вне этого широтного окна заведомо дальше допуска.
+        low = row.lat - margin - line.max_span
+        high = row.lat + margin
+        start = bisect.bisect_left(line.min_lats, low)
+        end = bisect.bisect_right(line.min_lats, high)
+        best = math.inf
+        for segment in line.segments[start:end]:
+            if segment.max_lat < row.lat - margin or segment.min_lat > row.lat + margin:
+                continue
+            distance = self._point_segment_distance(row.lat, row.lng, segment)
+            if distance < best:
+                best = distance
+                if best <= tolerance:
+                    break
+        return best
+
+    @staticmethod
+    def _point_segment_distance(lat: float, lng: float, segment: _Segment) -> float:
+        """Расстояние от точки до отрезка в локальной метрике, метры."""
+
+        kx = math.cos(math.radians(lat)) * _METERS_PER_DEGREE_LAT
+        ax = (segment.lng1 - lng) * kx
+        ay = (segment.lat1 - lat) * _METERS_PER_DEGREE_LAT
+        bx = (segment.lng2 - lng) * kx
+        by = (segment.lat2 - lat) * _METERS_PER_DEGREE_LAT
+        dx = bx - ax
+        dy = by - ay
+        if dx == 0 and dy == 0:
+            return math.hypot(ax, ay)
+        ratio = -(ax * dx + ay * dy) / (dx * dx + dy * dy)
+        ratio = min(max(ratio, 0.0), 1.0)
+        return math.hypot(ax + ratio * dx, ay + ratio * dy)
 
     def _nearest_stop_distance(self, row: PositionRow, ring: _StopRing, bound: float) -> float:
         """Расстояние до ближайшей остановки подмаршрута в пределах широтного окна."""
@@ -951,8 +1086,8 @@ class AnalyticsService:
                 )
                 used = [False] * len(observed)
                 month = f"{date.year:04d}-{date.month:02d}"
-                matched: list[tuple[int, int, int]] = []
-                for plan in plans:
+                matched: list[tuple[int, int, int, int]] = []
+                for plan, trip_id in plans:
                     best = -1
                     best_diff = 0
                     for index, (minute, _srid) in enumerate(observed):
@@ -974,22 +1109,28 @@ class AnalyticsService:
                                 weekday=date.weekday(),
                                 hour=plan // 60,
                                 gps_lost=(rid, date) not in route_days,
+                                trip_id=trip_id,
                             )
                         )
                         continue
                     used[best] = True
                     minute, srid = observed[best]
-                    matched.append((plan, minute, srid))
+                    matched.append((plan, minute, srid, trip_id))
 
                 matched.sort()
                 previous_minute: int | None = None
-                for plan, minute, srid in matched:
+                previous_plan: int | None = None
+                for plan, minute, srid, trip_id in matched:
                     interval_s = (
                         (minute - previous_minute) * 60
                         if previous_minute is not None
                         else settings.max_interval_s + 1
                     )
+                    expected_interval_s = (
+                        (plan - previous_plan) * 60 if previous_plan is not None else None
+                    )
                     previous_minute = minute
+                    previous_plan = plan
                     deviation = minute - plan
                     samples.append(
                         _Sample(
@@ -1005,6 +1146,8 @@ class AnalyticsService:
                             interval_s=interval_s,
                             status=self._status(deviation),
                             source=_SOURCE_SCHEDULE,
+                            expected_interval_s=expected_interval_s,
+                            trip_id=trip_id,
                         )
                     )
         return samples
@@ -1073,8 +1216,22 @@ class AnalyticsService:
         missing: int | None = None
         cancelled: int | None = None
         if scheduled:
-            missed = len(expectations)
-            missing = sum(1 for expectation in expectations if expectation.gps_lost)
+            # Один рейс проходит много остановок: без дедупликации пропуск на
+            # каждой остановке считался бы отдельным выпавшим рейсом. Рейс
+            # считается наблюдённым, если нашлось прибытие с тем же ``trip_id``.
+            observed_runs = {
+                (sample.rid, sample.day, sample.trip_id)
+                for sample in samples
+                if sample.trip_id is not None
+            }
+            missed_runs: dict[tuple[int, int, int], _Expectation] = {}
+            for expectation in expectations:
+                run = (expectation.rid, expectation.day, expectation.trip_id)
+                if run in observed_runs:
+                    continue
+                missed_runs.setdefault(run, expectation)
+            missed = len(missed_runs)
+            missing = sum(1 for expectation in missed_runs.values() if expectation.gps_lost)
             cancelled = missed - missing
 
         if count == 0:
@@ -1132,20 +1289,37 @@ class AnalyticsService:
         return round(over / count * 100, 1)
 
     def _intervals(self, samples: list[_Sample]) -> AnalyticsIntervals:
-        """Свести регулярность интервалов движения."""
+        """Свести регулярность интервалов движения.
+
+        Сравнивается фактический интервал между последовательными прибытиями с
+        ожидаемым: плановым интервалом расписания, а при его отсутствии —
+        медианным интервалом фактических прибытий. Отклонение прибытия от
+        плана — это пунктуальность, а не регулярность, поэтому в режиме
+        расписания оно здесь не используется.
+        """
 
         count = len(samples)
         if count == 0:
             return AnalyticsIntervals(samples=0, rate=None, paired=None)
 
-        tolerance = self._settings.interval_tolerance_minutes
-        within = sum(1 for sample in samples if abs(sample.deviation) <= tolerance)
+        tolerance_s = self._settings.interval_tolerance_minutes * 60
+        max_interval_s = self._settings.max_interval_s
+        comparable = [sample for sample in samples if sample.interval_s <= max_interval_s]
+        within = 0
+        for sample in comparable:
+            expected = sample.expected_interval_s
+            if expected is None:
+                # Медианная норма — интервал, от которого отсчитано отклонение.
+                expected = sample.interval_s - sample.deviation * 60
+            if abs(sample.interval_s - expected) <= tolerance_s:
+                within += 1
+
         paired_gap = self._settings.paired_gap_minutes * 60
         paired = sum(1 for sample in samples if sample.interval_s <= paired_gap)
         return AnalyticsIntervals(
-            samples=count,
-            rate=round(within / count * 100),
-            paired=paired,
+            samples=len(comparable),
+            rate=round(within / len(comparable) * 100) if comparable else None,
+            paired=paired if samples else None,
         )
 
     def _ranking(self, samples: list[_Sample]) -> AnalyticsRanking:
