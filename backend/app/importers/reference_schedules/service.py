@@ -12,7 +12,6 @@ import itertools
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
@@ -30,13 +29,7 @@ from app.importers.reference_schedules.dto import (
 )
 from app.importers.reference_schedules.parser import parse_workbook
 
-_ABBREVIATIONS: tuple[tuple[str, str], ...] = (
-    (r"\\bж\\s*/\\s*д\\b|\\bжд\\b|\\bж-д\\b", "железнодорожный"),
-    (r"\\bм-н\\b|\\bмкр\\b|\\bмикрорайон\\b", "микрорайон"),
-    (r"\\bпос\\.?\\b|\\bп\\.\\b", "поселок"),
-    (r"\\bпр-т\\b|\\bпр\\.?\\b", "проспект"),
-    (r"\\bул\\.?\\b", "улица"),
-)
+_FUZZY_STATION_DISTANCE = 3
 
 
 @dataclass(slots=True)
@@ -101,15 +94,90 @@ class _PlannedTrip:
 
 
 def normalize_station_name(value: str) -> str:
-    """Нормализовать название остановки для сопоставления."""
+    """Оставить в названии остановки только буквы и привести их к нижнему регистру.
+
+    Пробелы, цифры, кавычки, дефисы и прочие знаки не участвуют в сравнении:
+    «Ул. Ленина, 25» превращается в «улленина».
+    """
+
+    prepared = "".join(
+        char for char in value if char.isalpha() or unicodedata.category(char).startswith("M")
+    )
+    text = unicodedata.normalize("NFKC", prepared).replace("ё", "е").replace("Ё", "Е")
+    return "".join(char for char in text.casefold() if char.isalpha())
+
+
+def _normalize_season_name(value: str) -> str:
+    """Нормализовать название сезона, сохранив цифры и границы слов."""
 
     text = unicodedata.normalize("NFKC", value).replace("ё", "е").replace("Ё", "Е")
     text = text.casefold()
-    text = re.sub(r"[«»\"'`]", " ", text)
-    for pattern, replacement in _ABBREVIATIONS:
-        text = re.sub(pattern, replacement, text)
     text = re.sub(r"[^0-9a-zа-я]+", " ", text)
-    return re.sub(r"\\s+", " ", text).strip()
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _station_detail_key(value: str) -> str:
+    """Оставить буквы и цифры — уточнение при совпадении только по буквам.
+
+    Например, «Микрорайон 25» и «Микрорайон 26» после
+    :func:`normalize_station_name` неразличимы. Цифры помогают выбрать точное
+    название, если в справочнике есть несколько остановок с одинаковым
+    буквенным составом.
+    """
+
+    prepared = "".join(
+        char for char in value if char.isalnum() or unicodedata.category(char).startswith("M")
+    )
+    text = unicodedata.normalize("NFKC", prepared).replace("ё", "е").replace("Ё", "Е")
+    return "".join(char for char in text.casefold() if char.isalnum())
+
+
+def station_name_distance(left: str, right: str) -> int:
+    """Посчитать расстояние Дамерау — Левенштейна между названиями.
+
+    Учитываются вставки, удаления, замены и перестановки соседних букв.
+    Чем меньше значение, тем ближе названия.
+    """
+
+    if left == right:
+        return 0
+    if not left:
+        return len(right)
+    if not right:
+        return len(left)
+
+    previous_previous: list[int] | None = None
+    previous = list(range(len(right) + 1))
+    for left_index, left_char in enumerate(left, start=1):
+        current = [left_index]
+        for right_index, right_char in enumerate(right, start=1):
+            cost = 0 if left_char == right_char else 1
+            distance = min(
+                previous[right_index] + 1,
+                current[right_index - 1] + 1,
+                previous[right_index - 1] + cost,
+            )
+            if (
+                previous_previous is not None
+                and left_index > 1
+                and right_index > 1
+                and left_char == right[right_index - 2]
+                and left[left_index - 2] == right_char
+            ):
+                distance = min(distance, previous_previous[right_index - 2] + 1)
+            current.append(distance)
+        previous_previous, previous = previous, current
+    return previous[-1]
+
+
+def _differences_label(distance: int) -> str:
+    """Подобрать форму слова «отличие» для отчёта импорта."""
+
+    if distance % 10 == 1 and distance % 100 != 11:
+        return "отличие"
+    if distance % 10 in (2, 3, 4) and distance % 100 not in (12, 13, 14):
+        return "отличия"
+    return "отличий"
 
 
 def _route_key(value: str) -> str:
@@ -123,6 +191,9 @@ class ReferenceScheduleImportService:
         self._session = session
         self._routes: dict[str, list[int]] = {}
         self._stations: dict[str, list[int]] = {}
+        self._station_names: dict[str, str] = {}
+        self._station_names_by_id: dict[int, str] = {}
+        self._station_detail_keys: dict[int, str] = {}
         self._station_ids: set[int] = set()
         self._season_by_name: dict[str, Season] = {}
         self._station_aliases: dict[str, int] = {}
@@ -198,16 +269,25 @@ class ReferenceScheduleImportService:
         for route_id, number in await self._session.execute(select(Route.id, Route.number)):
             routes.setdefault(_route_key(str(number)), []).append(int(route_id))
         stations: dict[str, list[int]] = {}
+        station_names: dict[str, str] = {}
+        station_names_by_id: dict[int, str] = {}
+        station_detail_keys: dict[int, str] = {}
         station_ids: set[int] = set()
         for station_id, name in await self._session.execute(select(Station.id, Station.name)):
             key = normalize_station_name(str(name))
             stations.setdefault(key, []).append(int(station_id))
+            station_names.setdefault(key, str(name))
+            station_names_by_id[int(station_id)] = str(name)
+            station_detail_keys[int(station_id)] = _station_detail_key(str(name))
             station_ids.add(int(station_id))
         seasons = list(await self._session.scalars(select(Season)))
         self._routes = routes
         self._stations = stations
+        self._station_names = station_names
+        self._station_names_by_id = station_names_by_id
+        self._station_detail_keys = station_detail_keys
         self._station_ids = station_ids
-        self._season_by_name = {normalize_station_name(item.name): item for item in seasons}
+        self._season_by_name = {_normalize_season_name(item.name): item for item in seasons}
         self._loaded = True
 
     def _resolve_route(
@@ -243,7 +323,7 @@ class ReferenceScheduleImportService:
         if not name:
             report.errors.append("Не удалось определить сезон")
             return None
-        season = self._season_by_name.get(normalize_station_name(name))
+        season = self._season_by_name.get(_normalize_season_name(name))
         if season is not None:
             return season
         if start is None or end is None:
@@ -257,7 +337,7 @@ class ReferenceScheduleImportService:
         season = Season(name=name, start_date=start, end_date=end)
         self._session.add(season)
         await self._session.flush()
-        self._season_by_name[normalize_station_name(name)] = season
+        self._season_by_name[_normalize_season_name(name)] = season
         return season
 
     def _resolve_trip_stations(
@@ -296,25 +376,59 @@ class ReferenceScheduleImportService:
         candidates = self._stations.get(key, [])
         if len(candidates) == 1:
             return candidates[0]
-        if len(candidates) > 1:
+        detail_key = _station_detail_key(name)
+        detail_candidates = [
+            station_id
+            for station_id in candidates
+            if self._station_detail_keys.get(station_id) == detail_key
+        ]
+        if len(detail_candidates) == 1:
+            return detail_candidates[0]
+        if candidates:
             report.errors.append(f"{location}: остановка «{name}» неоднозначна: id={candidates}")
             return None
 
         scored = sorted(
             (
-                (SequenceMatcher(None, key, index_name).ratio(), index_name, ids)
+                (station_name_distance(key, index_name), index_name, ids)
                 for index_name, ids in self._stations.items()
             ),
-            reverse=True,
+            key=lambda item: (item[0], self._station_names.get(item[1], item[1])),
         )
-        if scored:
-            best_ratio, best_name, best_ids = scored[0]
-            second_ratio = scored[1][0] if len(scored) > 1 else 0.0
-            if best_ratio >= 0.85 and best_ratio - second_ratio >= 0.05 and len(best_ids) == 1:
-                report.warnings.append(
-                    f"{location}: «{name}» сопоставлена с «{best_name}» (fuzzy {best_ratio:.2f})"
+        matches = [item for item in scored if item[0] <= _FUZZY_STATION_DISTANCE]
+        if matches:
+            best_distance = matches[0][0]
+            best = [item for item in matches if item[0] == best_distance]
+            if len(best) > 1:
+                variants = ", ".join(
+                    f"«{self._station_names.get(index_name, index_name)}» (id={ids})"
+                    for _, index_name, ids in best
                 )
-                return best_ids[0]
+                report.errors.append(f"{location}: остановка «{name}» неоднозначна: {variants}")
+                return None
+            _, best_key, best_ids = best[0]
+            if len(best_ids) > 1:
+                detail_matches = [
+                    station_id
+                    for station_id in best_ids
+                    if self._station_detail_keys.get(station_id) == detail_key
+                ]
+                if len(detail_matches) == 1:
+                    best_ids = detail_matches
+                else:
+                    report.errors.append(
+                        f"{location}: остановка «{name}» неоднозначна: id={best_ids}"
+                    )
+                    return None
+            matched_name = self._station_names_by_id.get(
+                best_ids[0],
+                self._station_names.get(best_key, best_key),
+            )
+            report.warnings.append(
+                f"{location}: «{name}» сопоставлена с «{matched_name}» "
+                f"(fuzzy: {best_distance} {_differences_label(best_distance)})"
+            )
+            return best_ids[0]
         suggestions = self._suggest_stations(key, limit=3)
         report.errors.append(
             f"{location}: остановка «{name}» не найдена; похожие: {', '.join(suggestions) or '—'}"
@@ -324,10 +438,12 @@ class ReferenceScheduleImportService:
     def _suggest_stations(self, key: str, *, limit: int) -> list[str]:
         scored = sorted(
             self._stations,
-            key=lambda item: SequenceMatcher(None, key, item).ratio(),
-            reverse=True,
+            key=lambda index_name: (
+                station_name_distance(key, index_name),
+                self._station_names.get(index_name, index_name),
+            ),
         )
-        return scored[:limit]
+        return [self._station_names.get(index_name, index_name) for index_name in scored[:limit]]
 
     async def _count_planned(
         self,

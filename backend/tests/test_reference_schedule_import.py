@@ -17,8 +17,14 @@ from app.importers.reference_schedules.parser import parse_workbook
 from app.importers.reference_schedules.service import (
     ImportOptions,
     ReferenceScheduleImportService,
+    normalize_station_name,
+    station_name_distance,
 )
-from tests.schedule_builders import build_night_schedule, build_schedule
+from tests.schedule_builders import (
+    build_night_schedule,
+    build_schedule,
+    build_schedule_with_stops,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -185,3 +191,123 @@ async def test_import_allows_night_trip_with_0300_day_start(
     )
     assert times == [dt.time(0, 10), dt.time(23, 50)]
     assert service_minute(dt.time(23, 50)) < service_minute(dt.time(0, 10))
+
+
+def test_normalize_station_name_keeps_only_letters() -> None:
+    assert normalize_station_name("Ул. Ленина, 25-А") == "улленинаа"
+    assert normalize_station_name("  МКР «25» ") == "мкр"
+    assert normalize_station_name("Ёлка") == "елка"
+
+
+def test_station_name_distance_counts_edits_and_transpositions() -> None:
+    assert station_name_distance("университет", "университет") == 0
+    assert station_name_distance("университет", "университетт") == 1
+    assert station_name_distance("университет", "университе") == 1
+    assert station_name_distance("аэропорт", "аэрапорт") == 1
+    assert station_name_distance("рынок", "рынко") == 1
+    assert station_name_distance("университет", "универ") > 3
+
+
+async def test_import_matches_station_names_with_up_to_three_differences(
+    session: AsyncSession,
+    tmp_path: Path,
+) -> None:
+    await _seed(
+        session,
+        ["Университет", "Поликлиника", "Аэропорт", "Центральный рынок"],
+    )
+    path = build_schedule_with_stops(
+        tmp_path / "fuzzy.xlsx",
+        ["Университетт", "Поликленика", "Аэропрт", "Центральный рынко"],
+    )
+    service = ReferenceScheduleImportService(session)
+    options = ImportOptions(season_name="Зима 2026/2027")
+
+    report = await service.import_workbook(path, options)
+    await session.commit()
+
+    assert report.ok
+    assert report.trips == 1
+    assert report.variants_created == 1
+    assert report.reference_inserted == 4
+    assert len([warning for warning in report.warnings if "fuzzy" in warning]) == 4
+    variant = await session.scalar(select(ScheduleVariant))
+    assert variant is not None
+    station_ids = list(
+        await session.scalars(
+            select(ReferenceSchedule.station_id)
+            .where(ReferenceSchedule.trip_id == variant.id)
+            .order_by(ReferenceSchedule.time)
+        )
+    )
+    assert station_ids == [1, 2, 3, 4]
+
+
+async def test_import_rejects_station_with_more_than_three_differences(
+    session: AsyncSession,
+    tmp_path: Path,
+) -> None:
+    await _seed(session, ["Университет", "Аэропорт"])
+    path = build_schedule_with_stops(
+        tmp_path / "far.xlsx",
+        ["Универ", "Аэропорт"],
+    )
+    service = ReferenceScheduleImportService(session)
+    options = ImportOptions(season_name="Зима 2026/2027")
+
+    report = await service.import_workbook(path, options)
+    await session.commit()
+
+    assert not report.ok
+    assert any("не найдена" in error for error in report.errors)
+    assert await session.scalar(select(func.count()).select_from(ScheduleVariant)) == 0
+
+
+async def test_import_rejects_ambiguous_fuzzy_match(
+    session: AsyncSession,
+    tmp_path: Path,
+) -> None:
+    await _seed(session, ["Аэропорт", "Аэропорты", "Университет"])
+    path = build_schedule_with_stops(
+        tmp_path / "ambiguous.xlsx",
+        ["Аэропортт", "Университет"],
+    )
+    service = ReferenceScheduleImportService(session)
+    options = ImportOptions(season_name="Зима 2026/2027")
+
+    report = await service.import_workbook(path, options)
+    await session.commit()
+
+    assert not report.ok
+    assert any("неоднозначна" in error for error in report.errors)
+    assert await session.scalar(select(func.count()).select_from(ScheduleVariant)) == 0
+
+
+async def test_import_ignores_spaces_digits_and_punctuation_in_station_names(
+    session: AsyncSession,
+    tmp_path: Path,
+) -> None:
+    await _seed(session, ["Микрорайон 25", "Университет"])
+    path = build_schedule_with_stops(
+        tmp_path / "normalized.xlsx",
+        ["Микрорайон №25", "Университет"],
+    )
+    service = ReferenceScheduleImportService(session)
+    options = ImportOptions(season_name="Зима 2026/2027")
+
+    report = await service.import_workbook(path, options)
+    await session.commit()
+
+    assert report.ok
+    assert report.reference_inserted == 2
+    assert [warning for warning in report.warnings if "fuzzy" in warning] == []
+    variant = await session.scalar(select(ScheduleVariant))
+    assert variant is not None
+    station_ids = list(
+        await session.scalars(
+            select(ReferenceSchedule.station_id)
+            .where(ReferenceSchedule.trip_id == variant.id)
+            .order_by(ReferenceSchedule.time)
+        )
+    )
+    assert station_ids == [1, 2]

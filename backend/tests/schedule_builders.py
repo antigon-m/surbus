@@ -81,3 +81,25 @@ def build_night_schedule(path: Path) -> Path:
     sheet["B5"] = "Остановка 2"
     workbook.save(path)
     return path
+
+
+def build_schedule_with_stops(
+    path: Path,
+    stops: list[str],
+    *,
+    start: dt.time = dt.time(8, 0),
+) -> Path:
+    """Собрать xlsx с одним рейсом и произвольными названиями остановок."""
+
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet["A1"] = "Автобус А193АА"
+    sheet["A2"] = "Маршрут №45"
+    sheet["A3"] = "Рейс №1"
+    sheet.merge_cells("A3:B3")
+    for index, stop in enumerate(stops):
+        total = start.hour * 60 + start.minute + index * 10
+        sheet[f"A{4 + index}"] = dt.time(total // 60 % 24, total % 60)
+        sheet[f"B{4 + index}"] = stop
+    workbook.save(path)
+    return path
