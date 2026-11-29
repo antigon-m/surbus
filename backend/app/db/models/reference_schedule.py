@@ -25,6 +25,7 @@ from sqlalchemy import (
     Integer,
     String,
     Time,
+    TypeDecorator,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -34,6 +35,47 @@ from app.db.models.mixins import TimestampMixin
 if TYPE_CHECKING:
     from app.db.models.route import Route
     from app.db.models.station import Station
+
+_REFERENCE_TIME_DATE = datetime.date(2000, 1, 1)
+
+
+class ReferenceTime(TypeDecorator[datetime.time]):
+    """Время эталонного расписания поверх legacy-колонки ``timestamp``.
+
+    В старых миграциях ``reference_schedules.time`` была создана как
+    ``timestamp without time zone``. Импорт передаёт в неё ``datetime.time``,
+    из-за чего PostgreSQL отклоняет вставку. Тип хранит время на фиксированной
+    дате, а наружу возвращает обычное ``datetime.time``. Это сохраняет
+    совместимость с уже существующей базой без изменения её схемы.
+    """
+
+    impl = DateTime
+    cache_ok = True
+
+    def process_bind_param(
+        self,
+        value: datetime.time | datetime.datetime | None,
+        dialect: object,
+    ) -> datetime.datetime | None:
+        if value is None:
+            return None
+        if isinstance(value, datetime.datetime):
+            return value.replace(tzinfo=None)
+        return datetime.datetime.combine(
+            _REFERENCE_TIME_DATE,
+            value.replace(tzinfo=None),
+        )
+
+    def process_result_value(
+        self,
+        value: datetime.datetime | datetime.time | None,
+        dialect: object,
+    ) -> datetime.time | None:
+        if value is None:
+            return None
+        if isinstance(value, datetime.datetime):
+            return value.time().replace(tzinfo=None)
+        return value.replace(tzinfo=None)
 
 
 class Season(Base, TimestampMixin):
@@ -228,7 +270,7 @@ class ReferenceSchedule(Base, TimestampMixin):
         ForeignKey("stations.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    time: Mapped[datetime.time] = mapped_column(Time, primary_key=True)
+    time: Mapped[datetime.time] = mapped_column(ReferenceTime(), primary_key=True)
 
     schedule_variant: Mapped["ScheduleVariant"] = relationship(
         back_populates="reference_schedule_entries",
