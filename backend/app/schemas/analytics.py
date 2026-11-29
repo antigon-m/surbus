@@ -55,6 +55,14 @@ class AnalyticsOverviewData(BaseModel):
         alias="stopId",
         description="Идентификатор остановки.",
     )
+    subroute_id: int | None = Field(
+        default=None,
+        alias="subrouteId",
+        description=(
+            "Идентификатор подмаршрута (направления). Ограничивает расчёт "
+            "прибытиями в этом направлении."
+        ),
+    )
     lookback: int | None = Field(
         default=None,
         ge=1,
@@ -97,6 +105,11 @@ class AnalyticsTripsData(BaseModel):
         alias="stopId",
         description="Фильтр по остановке, совпадающий с фильтром отчёта.",
     )
+    subroute_id: int | None = Field(
+        default=None,
+        alias="subrouteId",
+        description="Фильтр по направлению, совпадающий с фильтром отчёта.",
+    )
 
 
 class AnalyticsCounts(BaseModel):
@@ -113,7 +126,10 @@ class AnalyticsCounts(BaseModel):
     )
     average: float | None = Field(
         default=None,
-        description="Среднее отклонение, минуты.",
+        description=(
+            "Среднее отклонение от нормы, минуты (со знаком). Модуль используется "
+            "для сортировки матрицы и рейтинга по величине отклонения."
+        ),
     )
 
 
@@ -311,7 +327,7 @@ class AnalyticsPeriod(BaseModel):
     subroute_id: int | None = Field(
         default=None,
         serialization_alias="subrouteId",
-        description="Фильтр по направлению.",
+        description="Фильтр по направлению (подмаршруту).",
     )
 
 
@@ -440,7 +456,15 @@ class AnalyticsTrips(BaseModel):
 
 
 class AnalyticsRealtimeItem(BaseModel):
-    """Сверка прогноза портала с плановым временем расписания."""
+    """Сверка прогноза портала с плановым временем расписания.
+
+    Прогноз берётся из таблицы ``station_forecasts`` — её наполняет коллектор
+    командой ``getStationForecasts.php``. Момент прибытия восстанавливается как
+    ``updated_at`` строки плюс ``arrival_time_in_sec``, затем переводится в
+    местное время. ``plan`` — ближайшее плановое время того же маршрута на этой
+    остановке для соответствующего типа дня; ``None``, если расписание для пары
+    не импортировано или прогноз выходит за окно сопоставления.
+    """
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -492,7 +516,12 @@ class AnalyticsRealtimeItem(BaseModel):
 
 
 class AnalyticsRealtime(BaseModel):
-    """Сверка прогнозов портала с расписанием в реальном времени."""
+    """Сверка прогнозов портала с расписанием в реальном времени.
+
+    Ресурс не строит архивных метрик: он только сопоставляет свежие прогнозы
+    прибытия с плановым временем и показывает отклонение, чтобы дежурный видел
+    отставание транспорта до того, как появятся GPS-наблюдения.
+    """
 
     source: Literal["station_forecasts"] = Field(
         default="station_forecasts",

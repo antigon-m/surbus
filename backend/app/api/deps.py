@@ -210,6 +210,16 @@ def get_reference_schedule_service(
     return ReferenceScheduleService(ReferenceScheduleRepository(session))
 
 
+def get_realtime_service(session: SessionDep) -> RealtimeForecastService:
+    """Создать сервис сверки прогнозов прибытия с расписанием."""
+
+    return RealtimeForecastService(
+        StationForecastRepository(session),
+        AnalyticsRepository(session),
+        settings.ANALYTICS,
+    )
+
+
 ControllerAuthorizerDep = Annotated[
     ControllerAuthorizer,
     Depends(get_controller_authorizer),
@@ -305,4 +315,8 @@ RealtimeServiceDep = Annotated[
 ReferenceScheduleServiceDep = Annotated[
     ReferenceScheduleService,
     Depends(get_reference_schedule_service),
+]
+RealtimeServiceDep = Annotated[
+    RealtimeForecastService,
+    Depends(get_realtime_service),
 ]

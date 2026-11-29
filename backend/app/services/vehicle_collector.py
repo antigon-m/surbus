@@ -19,7 +19,7 @@ import httpx
 
 from app.core.config import CollectorSettings, PortalSettings
 from app.db.session import async_session_factory
-from app.services.portal import PortalClient, PortalError
+from app.services.portal import PortalClient, PortalError, describe_error
 from app.services.portal_sync import CollectionStats, collect_vehicle_positions
 
 logger = logging.getLogger(__name__)
@@ -57,7 +57,7 @@ class VehicleCollector:
             logger.warning("Портал отклонил запрос при сборе GPS: %s", exc)
             return None
         except httpx.HTTPError as exc:
-            logger.warning("Ошибка сети при сборе GPS: %s", exc)
+            logger.warning("Ошибка сети при сборе GPS: %s", describe_error(exc))
             return None
         except Exception:
             # Непредвиденная ошибка (например, нарушение ограничения БД) не
@@ -86,4 +86,5 @@ class VehicleCollector:
             ct=self._portal.ct,
             reg=self._portal.reg,
             timeout_s=self._portal.timeout_s,
+            connect_timeout_s=self._portal.connect_timeout_s,
         )

@@ -87,6 +87,15 @@ class PortalSettings(BaseModel):
     reg: int = 86002
     t: str = "11111111-50b3-4fec-b922-8a50a1d38366"
     timeout_s: float = Field(default=30.0, gt=0, le=300)
+    connect_timeout_s: float = Field(
+        default=10.0,
+        gt=0,
+        le=60,
+        description=(
+            "Тайм-аут установки соединения с порталом. Отдельный от ``timeout_s``, "
+            "чтобы недоступный портал не растягивал цикл сбора на минуты."
+        ),
+    )
     animation_batch: int = Field(
         default=100,
         ge=1,
@@ -142,6 +151,25 @@ class CollectorSettings(BaseModel):
         ge=0,
         le=3650,
         description="Сколько дней хранить историю GPS (0 — хранить всё).",
+    )
+    forecast_enabled: bool = Field(
+        default=False,
+        description=(
+            "Запускать фоновое обновление прогнозов прибытия при старте приложения "
+            "(наполняет ``station_forecasts`` и ``vehicle_forecasts``)."
+        ),
+    )
+    forecast_interval_s: float = Field(
+        default=600.0,
+        ge=60.0,
+        le=3600.0,
+        description="Пауза между обновлениями прогнозов, секунды.",
+    )
+    forecast_concurrency: int = Field(
+        default=4,
+        ge=1,
+        le=32,
+        description="Сколько запросов прогнозов выполнять параллельно.",
     )
 
 
@@ -243,8 +271,9 @@ class AnalyticsSettings(BaseModel):
         gt=0,
         le=5000,
         description=(
-            "Расстояние до ближайшей остановки подмаршрута, выше которого "
-            "движущаяся GPS-метка считается точкой вне линии, метры."
+            "Расстояние от движущейся GPS-метки до полилинии подмаршрута, выше "
+            "которого метка считается точкой вне линии, метры. Если полилиния "
+            "не импортирована, используется расстояние до ближайшей остановки."
         ),
     )
     max_positions: int = Field(

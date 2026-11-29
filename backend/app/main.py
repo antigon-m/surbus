@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.v1.router import api_router, command_router
 from app.core.config import settings
+from app.services.forecast_collector import ForecastCollector
 from app.services.reference_schedule import (
     ReferenceScheduleConflict,
     ReferenceScheduleNotFound,
@@ -132,18 +133,22 @@ OPENAPI_TAGS = [
 
 @asynccontextmanager
 async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
-    """Запускать и останавливать фоновый сбор GPS-наблюдений."""
+    """Запускать и останавливать фоновые задачи сбора данных."""
 
-    task: asyncio.Task[None] | None = None
+    tasks: list[asyncio.Task[None]] = []
     if settings.COLLECTOR.enabled:
         collector = VehicleCollector(settings.PORTAL, settings.COLLECTOR)
-        task = asyncio.create_task(collector.run(), name="vehicle-collector")
+        tasks.append(asyncio.create_task(collector.run(), name="vehicle-collector"))
+    if settings.COLLECTOR.forecast_enabled:
+        forecasts = ForecastCollector(settings.PORTAL, settings.COLLECTOR)
+        tasks.append(asyncio.create_task(forecasts.run(), name="forecast-collector"))
 
     try:
         yield
     finally:
-        if task is not None:
+        for task in tasks:
             task.cancel()
+        for task in tasks:
             with suppress(asyncio.CancelledError):
                 await task
 
